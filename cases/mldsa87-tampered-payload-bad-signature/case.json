@@ -1,5 +1,5 @@
 {
-  "description": "ML-DSA-87 signature computed over a different payload fails verification (bad_signature).",
+  "description": "Locally generated FIPS 204 ML-DSA-87 negative: signature computed over a different payload fails verification (bad_signature).",
   "minStartSeq": null,
   "name": "mldsa87-tampered-payload-bad-signature",
   "trustedChain": null,

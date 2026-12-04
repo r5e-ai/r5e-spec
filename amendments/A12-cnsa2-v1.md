@@ -57,7 +57,7 @@ All 28 base kind definitions in `definitions/` and all 5 wire schemas in `schema
 | `keys[].algorithm` (`schemas/export.schema.json`) | `^[a-z0-9-]+$` |
 | `ChainStarted.body.suite` | `^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9-]*$` |
 
-The verifier enforces the active suite's exact hash tag (`sha384`) and digest length (`96` lowercase hex characters) on every wire field, reference, key identifier, and definition-validated field, with typed foreign-suite references permitted only inside `Checkpoint.body.crossSuiteCitations[*]` (§5). Signature algorithm enforcement (`ml-dsa-87` and root-only `es384`) is applied in Layer 1 `signature` checks (`unsupported_algorithm` / `algorithm_not_allowed_for_role`) and Layer 2 `body` checks (`keyBytes` and non-root body key fields), rather than rejecting dropped-algorithm `KeyID` syntax at the wire-schema envelope or profile layer.
+The verifier enforces the active suite's exact hash tag (`sha384`) and digest length (`96` lowercase hex characters) on every wire field, reference, key identifier, and definition-validated field, with typed foreign-suite references permitted strictly inside top-level `provenance.r5e.io/v2/Checkpoint.body.crossSuiteCitations[*]` (§5) — never on any other kind or nested property. Signature algorithm enforcement (`ml-dsa-87` and root-only `es384`) is applied in Layer 1 `signature` checks (`unsupported_algorithm` / `algorithm_not_allowed_for_role`) and Layer 2 `body` checks (`keyBytes` and non-root body key fields), rather than rejecting dropped-algorithm `KeyID` syntax at the wire-schema envelope or profile layer.
 
 ### 1.4 References, Key Identifiers, and RFC 9162 Merkle Trees (`sha384`)
 
@@ -244,7 +244,7 @@ Exact security trade-offs:
 - `root` (required): hash-tagged Merkle root (`^[a-z0-9-]+:[0-9a-f]+$`).
 - `seal` (optional): `EpochSeal` reference on the cited chain (`^evidence:[a-z0-9-]+:[0-9a-f]+$`).
 
-`Checkpoint.body.crossSuiteCitations[*]` is the **only** location where foreign-suite hash tags (such as `sha256`) are permitted inside a `r5e.suite/cnsa2-v1` bundle. A foreign digest inside a checkpoint is a typed citation only and never authorizes any new record.
+Top-level `provenance.r5e.io/v2/Checkpoint.body.crossSuiteCitations[*]` is the **only** location where foreign-suite hash tags (such as `sha256`) are permitted inside a `r5e.suite/cnsa2-v1` bundle; custom extension kinds or nested properties named `crossSuiteCitations` MUST NOT receive this exemption and MUST fail `body_does_not_match_definition`. A foreign digest inside a checkpoint is a typed citation only and never authorizes any new record.
 
 ### 5.2 Cryptographic Claim and Verifier Finding
 
@@ -285,6 +285,7 @@ Because `RootsChanged` is authorized by prior root keys, a sequence cutoff alone
 
 ## 7. Conformance Corpus, Legacy Archives, and Scope Boundaries
 
-- **Active Conformance Corpus (`cases/`):** Contains exclusively `r5e.suite/cnsa2-v1` conformance vectors (`case.json`, `bundle.json`, `expected-report.json`) with real FIPS 204 ML-DSA-87, P-384 ES384, SHA-384 digests, RFC 9162 SHA-384 Merkle proofs, NIST ACVP / Wycheproof ML-DSA-87 cryptographic negative vectors, R1 quorum / revision-change vectors, external-$\mu$, and cross-suite citation vectors. Every case in `cases/` executes against the default `r5e.suite/cnsa2-v1` verifier profile.
+- **Active Conformance Corpus (`cases/`):** Contains exclusively `r5e.suite/cnsa2-v1` conformance vectors (`case.json`, `bundle.json`, `expected-report.json`) with real FIPS 204 ML-DSA-87, P-384 ES384, SHA-384 digests, RFC 9162 SHA-384 Merkle proofs, locally generated FIPS 204 ML-DSA-87 structural/boundary negatives, R1 quorum / revision-change vectors, external-$\mu$, cross-suite citation vectors, and extension-kind foreign-hash rejection. Every case in `cases/` executes against the default `r5e.suite/cnsa2-v1` verifier profile.
+- **Upstream NIST ACVP Primitive Vectors (`vectors/nist-acvp-ml-dsa-87-sigver.json`):** Contains 30 verbatim upstream NIST ACVP `ML-DSA-87` `sigVer` vectors (`tgId=5` external pure and `tgId=11` internal external-$\mu$) pinned to `usnistgov/ACVP-Server` `RELEASE/v1.1.0.44` (`c719d09ba78c58c8a2083f0967c23fafb2e088bc`) with full upstream SHA-256 provenance.
 - **Historical Legacy Archives (`legacy/v2-sha256/cases/`):** Retains the pre-A12 `v2-sha256` conformance cases as historical reference only. None of those cases are expected to pass under the default `r5e.suite/cnsa2-v1` verifier profile.
 - **Explicit Scope Boundaries:** Transport TLS termination (hybrid PQ key exchange on gateway termination), FIPS 140-3 module certification, and client-side E2EE envelopes (HPKE) are tracked separately outside this Core/Provenance suite amendment.

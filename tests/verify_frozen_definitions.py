@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Verify canonical hash integrity of the 28 Amendment A12 (r5e.suite/cnsa2-v1) base
-definitions, 5 hash-neutral wire schemas, 64 active cnsa2-v1 conformance vectors,
-archived pre-A12 legacy cases, and untouched historical r5e-api Block 0 artifacts."""
+definitions, 5 hash-neutral wire schemas, 65 active cnsa2-v1 conformance vectors,
+30 verbatim upstream NIST ACVP ML-DSA-87 sigVer vectors, archived pre-A12 legacy
+cases, and untouched historical r5e-api Block 0 artifacts."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFINITIONS_DIR = REPO_ROOT / "definitions"
 SCHEMAS_DIR = REPO_ROOT / "schemas"
 CASES_DIR = REPO_ROOT / "cases"
+VECTORS_DIR = REPO_ROOT / "vectors"
 LEGACY_CASES_DIR = REPO_ROOT / "legacy" / "v2-sha256" / "cases"
 GENESIS_DIR = REPO_ROOT / "genesis" / "r5e-api"
 AMENDMENTS_DIR = REPO_ROOT / "amendments"
@@ -37,8 +39,9 @@ EXPECTED_PUBLISHER_KEY_ID = (
     "key:es256:sha256:2685eeac8d06dd75811f6b14fb45bde55c657957e3adface2ff8b0379c31cc33"
 )
 
-EXPECTED_ACTIVE_CASES = 64
+EXPECTED_ACTIVE_CASES = 65
 EXPECTED_LEGACY_CASES = 162
+EXPECTED_ACVP_TESTS = 30
 
 
 def compute_key_id_sha256(alg: str, raw_pub: bytes) -> str:
@@ -199,7 +202,7 @@ class SpecIntegrityTests(unittest.TestCase):
                 alg_schema = sc["allOf"][0]["properties"]["keys"]["items"]["properties"]["algorithm"]
                 self.assertEqual(alg_schema, {"pattern": "^[a-z0-9-]+$", "type": "string"})
 
-    def test_64_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
+    def test_65_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
         case_dirs = sorted(p for p in CASES_DIR.iterdir() if p.is_dir())
         self.assertEqual(len(case_dirs), EXPECTED_ACTIVE_CASES)
 
@@ -249,6 +252,55 @@ class SpecIntegrityTests(unittest.TestCase):
                 encode_canonical_json(expected_rep),
                 f"Reference report mismatch for {cdir.name}",
             )
+
+    def test_30_upstream_nist_acvp_mldsa87_sigver_vectors(self) -> None:
+        acvp_path = VECTORS_DIR / "nist-acvp-ml-dsa-87-sigver.json"
+        self.assertTrue(acvp_path.is_file(), "Missing vectors/nist-acvp-ml-dsa-87-sigver.json")
+        acvp = parse_strict_json(acvp_path.read_bytes())
+
+        prov = acvp["provenance"]
+        self.assertEqual(prov["source"], "https://github.com/usnistgov/ACVP-Server")
+        self.assertEqual(prov["release"], "RELEASE/v1.1.0.44")
+        self.assertEqual(prov["commit"], "c719d09ba78c58c8a2083f0967c23fafb2e088bc")
+        self.assertEqual(
+            prov["upstreamSha256"],
+            "4854f7925098fab1a5d934ad9d18c7173588257fded326749977630d5fe9173a",
+        )
+        self.assertEqual(acvp["parameterSet"], "ML-DSA-87")
+
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        import generate_cnsa2_vectors as gen
+
+        total = 0
+        passed_count = 0
+        failed_count = 0
+        for tg in acvp["testGroups"]:
+            self.assertEqual(tg["parameterSet"], "ML-DSA-87")
+            ext_mu = bool(tg.get("externalMu", False))
+            for tc in tg["tests"]:
+                total += 1
+                pk = bytes.fromhex(tc["pk"])
+                sig = bytes.fromhex(tc["signature"])
+                expected = bool(tc["testPassed"])
+                if expected:
+                    passed_count += 1
+                else:
+                    failed_count += 1
+                if ext_mu:
+                    mu = bytes.fromhex(tc["mu"])
+                    got = gen.mldsa87_verify_external_mu(pk, mu, sig)
+                else:
+                    msg = bytes.fromhex(tc["message"])
+                    ctx = bytes.fromhex(tc.get("context", ""))
+                    got = gen.mldsa87_verify(pk, msg, sig, ctx)
+                self.assertEqual(
+                    got,
+                    expected,
+                    f"NIST ACVP tgId={tg['tgId']} tcId={tc['tcId']} mismatch: got={got} expected={expected}",
+                )
+        self.assertEqual(total, EXPECTED_ACVP_TESTS)
+        self.assertEqual(passed_count, 6)
+        self.assertEqual(failed_count, 24)
 
     def test_historical_r5e_api_block0_artifacts_untouched(self) -> None:
         b0_bytes = (GENESIS_DIR / "block-0-r5e-api.json").read_bytes()

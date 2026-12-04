@@ -3,7 +3,7 @@
 
 Produces cryptographically real, bit-for-bit reproducible conformance cases under cases/
 using:
-- NIST FIPS 204 ML-DSA-87 (deterministic signing rnd = 0^32, plus external-mu and ACVP negatives)
+- NIST FIPS 204 ML-DSA-87 (deterministic signing rnd = 0^32, external-mu, and locally generated FIPS 204 structural/boundary negative mutations)
 - NIST P-384 ECDSA (ES384, deterministic RFC 6979 low-S and high-S negative)
 - NIST P-256 ECDSA (ES256) and RFC 8032 Ed25519 (dropped-algorithm negative cases only)
 - SHA-384 content/evidence/key references and RFC 9162 SHA-384 Merkle trees
@@ -595,8 +595,8 @@ class MlDsa87Key:
         return {"algorithm": self.algorithm, "bytes": b64(self.pk)}
 
 
-def mldsa87_verify(pk: bytes, msg: bytes, sig: bytes, ctx: bytes = b"") -> bool:
-    if len(pk) != 2592 or len(sig) != 4627 or len(ctx) > 255:
+def mldsa87_verify_external_mu(pk: bytes, mu: bytes, sig: bytes) -> bool:
+    if len(pk) != 2592 or len(mu) != 64 or len(sig) != 4627:
         return False
     decoded = sig_decode(sig)
     if decoded is None:
@@ -606,8 +606,6 @@ def mldsa87_verify(pk: bytes, msg: bytes, sig: bytes, ctx: bytes = b"") -> bool:
         return False
     rho, t1 = _pk_decode(pk)
     a_hat = _expand_a(rho)
-    tr = hashlib.shake_256(pk).digest(64)
-    mu = hashlib.shake_256(tr + b"\x00" + bytes([len(ctx)]) + ctx + msg).digest(64)
     c_hat = _ntt(_sample_in_ball(c_tilde))
     z_hat = [_ntt(p) for p in z]
     w1_prime = []
@@ -621,6 +619,14 @@ def mldsa87_verify(pk: bytes, msg: bytes, sig: bytes, ctx: bytes = b"") -> bool:
         w_approx = _inv_ntt([(acc[j] - c_hat[j] * t1_scaled_hat[j]) % Q for j in range(256)])
         w1_prime.append([_use_hint(h[r][j], w_approx[j]) for j in range(256)])
     return c_tilde == hashlib.shake_256(mu + _w1_encode(w1_prime)).digest(CTILDE_BYTES)
+
+
+def mldsa87_verify(pk: bytes, msg: bytes, sig: bytes, ctx: bytes = b"") -> bool:
+    if len(pk) != 2592 or len(sig) != 4627 or len(ctx) > 255:
+        return False
+    tr = hashlib.shake_256(pk).digest(64)
+    mu = hashlib.shake_256(tr + b"\x00" + bytes([len(ctx)]) + ctx + msg).digest(64)
+    return mldsa87_verify_external_mu(pk, mu, sig)
 
 
 # ===========================================================================
@@ -957,7 +963,14 @@ def _check_body_role_algorithms(kind_path: str, body: dict[str, Any]) -> tuple[b
     return True, None
 
 
-def _validate_def_node(node: dict[str, Any], val: Any, signers: list[str], allow_foreign_hash: bool = False) -> bool:
+def _validate_def_node(
+    node: dict[str, Any],
+    val: Any,
+    signers: list[str],
+    kind_path: str = "",
+    depth: int = 0,
+    allow_foreign_hash: bool = False,
+) -> bool:
     t = node.get("type", "object")
     allowed_types = t if isinstance(t, list) else [t]
     matched_type = False
@@ -1033,7 +1046,9 @@ def _validate_def_node(node: dict[str, Any], val: Any, signers: list[str], allow
                 return False
         if "items" in node:
             for item in val:
-                if not _validate_def_node(node["items"], item, signers, allow_foreign_hash=allow_foreign_hash):
+                if not _validate_def_node(
+                    node["items"], item, signers, kind_path=kind_path, depth=depth + 1, allow_foreign_hash=allow_foreign_hash
+                ):
                     return False
 
     if isinstance(val, dict):
@@ -1063,12 +1078,18 @@ def _validate_def_node(node: dict[str, Any], val: Any, signers: list[str], allow
                     if parse_instant(va) > parse_instant(vb):
                         return False
         for k, v in val.items():
-            sub_foreign = allow_foreign_hash or (k == "crossSuiteCitations")
+            sub_foreign = allow_foreign_hash or (
+                depth == 0 and kind_path == "provenance.r5e.io/v2/Checkpoint" and k == "crossSuiteCitations"
+            )
             if k in props:
-                if not _validate_def_node(props[k], v, signers, allow_foreign_hash=sub_foreign):
+                if not _validate_def_node(
+                    props[k], v, signers, kind_path=kind_path, depth=depth + 1, allow_foreign_hash=sub_foreign
+                ):
                     return False
             elif "values" in node:
-                if not _validate_def_node(node["values"], v, signers, allow_foreign_hash=sub_foreign):
+                if not _validate_def_node(
+                    node["values"], v, signers, kind_path=kind_path, depth=depth + 1, allow_foreign_hash=sub_foreign
+                ):
                     return False
         if node.get("keyBytes") is True:
             alg = val.get("algorithm")
@@ -1336,7 +1357,7 @@ def verify_cnsa2_bundle(
             add(2, rref, "body", "failed", "signature_count_differs_from_definition", None)
             rec["body_res"] = "failed"
             continue
-        if not _validate_def_node(doc["schema"], body, rec["signers"]):
+        if not _validate_def_node(doc["schema"], body, rec["signers"], kind_path=kp, depth=0):
             add(2, rref, "body", "failed", "body_does_not_match_definition", None)
             rec["body_res"] = "failed"
             continue
@@ -2378,6 +2399,7 @@ class BundleBuilder:
         captured_at: str,
         profile_ref: str,
         actor: str = "urn:r5e:gateway:vectors",
+        api_version: str = "provenance.r5e.io/v2",
         schema_ref_override: str | None = None,
         sig_mutator: Any = None,
         external_mu: bool = False,
@@ -2386,10 +2408,10 @@ class BundleBuilder:
         ref_override: str | None = None,
         omit_key_indices: set[int] | None = None,
     ) -> tuple[str, dict[str, Any]]:
-        kind_path = f"provenance.r5e.io/v2/{kind}"
+        kind_path = f"{api_version}/{kind}"
         payload = {
             "actor": actor,
-            "apiVersion": "provenance.r5e.io/v2",
+            "apiVersion": api_version,
             "body": body,
             "capturedAt": captured_at,
             "issuer": signers[0].keyid,
@@ -2431,7 +2453,12 @@ class BundleBuilder:
         self.records.append(rec_entry)
         return rref, payload
 
-    def add_publication(self, pub_key: Any, captured_at: str = "2026-12-03T00:00:00Z") -> tuple[str, str]:
+    def add_publication(
+        self,
+        pub_key: Any,
+        captured_at: str = "2026-12-03T00:00:00Z",
+        extra_defs: dict[str, str] | None = None,
+    ) -> tuple[str, str]:
         pub_prof = self.make_profile(
             [
                 {
@@ -2442,7 +2469,10 @@ class BundleBuilder:
                 }
             ]
         )
-        defs_list = [{"definition": ref, "kind": kp} for kp, ref in sorted(self.base_idx.items())]
+        all_defs = dict(self.base_idx)
+        if extra_defs:
+            all_defs.update(extra_defs)
+        defs_list = [{"definition": ref, "kind": kp} for kp, ref in sorted(all_defs.items())]
         ref, _ = self.add_record(
             kind="DefinitionPublished",
             body={"definitions": defs_list},
@@ -3205,15 +3235,18 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     register("wrong-role-es384-recovery-signer", "negative", "Recovery RootsChanged signed by ES384 fails Layer 1 signature and Layer 2 body with algorithm_not_allowed_for_role.", bb, trusted_chain=dep_ref, expect_incomplete=0, must_have_findings=[(1, "signature", "failed", "algorithm_not_allowed_for_role"), (2, "body", "failed", "algorithm_not_allowed_for_role"), (2, "start", "failed", "invalid_start_record")])
 
     # =======================================================================
-    # GROUP G: REAL NIST ACVP / WYCHEPROOF ML-DSA-87 + ES384/SHA-384 NEGATIVES (15 cases)
+    # GROUP G: LOCALLY GENERATED FIPS 204 ML-DSA-87 STRUCTURAL/BOUNDARY NEGATIVES
+    #          + ES384/SHA-384/EXTENSION NEGATIVES (16 cases)
+    # Note: Verbatim upstream NIST ACVP ML-DSA-87 sigVer vectors live separately
+    # in vectors/nist-acvp-ml-dsa-87-sigver.json with exact upstream provenance.
     # =======================================================================
 
-    def add_acvp_case(name: str, desc: str, mutator: Any, ctx_override: bytes = b"") -> None:
+    def add_fips204_neg_case(name: str, desc: str, mutator: Any, ctx_override: bytes = b"") -> None:
         bb_a = BundleBuilder(base_idx)
         bb_a.add_publication(pub)
         p_a = std_work_profile(bb_a, [gw])
-        bb_a.add_tool_call(gw, p_a, cmd=f"acvp:{name}", sig_mutator=mutator, ctx_override=ctx_override)
-        register(name, "acvp", desc, bb_a, expect_failed=1, expect_incomplete=0, must_have_findings=[(1, "signature", "failed", "bad_signature")])
+        bb_a.add_tool_call(gw, p_a, cmd=f"fips204:{name}", sig_mutator=mutator, ctx_override=ctx_override)
+        register(name, "fips204_negative", desc, bb_a, expect_failed=1, expect_incomplete=0, must_have_findings=[(1, "signature", "failed", "bad_signature")])
 
     # 50. z-bound violation (+(gamma1 - beta) = +524168)
     def mut_z_pos(sig: bytes, _pae: bytes, _sk: Any) -> bytes:
@@ -3225,7 +3258,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         assert len(out) == 4627
         return out
 
-    add_acvp_case("mldsa87-acvp-z-bound-violation", "NIST ACVP / Wycheproof ML-DSA-87 negative: z[0][0] mutated to exact forbidden boundary +(gamma1 - beta) = +524168.", mut_z_pos)
+    add_fips204_neg_case("mldsa87-fips204-z-bound-violation", "Locally generated FIPS 204 ML-DSA-87 structural negative: z[0][0] mutated to exact forbidden boundary +(gamma1 - beta) = +524168.", mut_z_pos)
 
     # 51. z-bound negative boundary (-(gamma1 - beta) = -524168)
     def mut_z_neg(sig: bytes, _pae: bytes, _sk: Any) -> bytes:
@@ -3237,7 +3270,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         assert len(out) == 4627
         return out
 
-    add_acvp_case("mldsa87-acvp-z-bound-negative-boundary", "NIST ACVP / Wycheproof ML-DSA-87 negative: z[0][1] mutated to exact forbidden negative boundary -(gamma1 - beta) = -524168.", mut_z_neg)
+    add_fips204_neg_case("mldsa87-fips204-z-bound-negative-boundary", "Locally generated FIPS 204 ML-DSA-87 structural negative: z[0][1] mutated to exact forbidden negative boundary -(gamma1 - beta) = -524168.", mut_z_neg)
 
     # 52. hint weight exceeds omega (y[omega + K - 1] = 76 > 75)
     def mut_hint_weight(sig: bytes, _pae: bytes, _sk: Any) -> bytes:
@@ -3245,7 +3278,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         b[-1] = OMEGA + 1
         return bytes(b)
 
-    add_acvp_case("mldsa87-acvp-hint-weight-exceeds-omega", "NIST ACVP / Wycheproof ML-DSA-87 negative: hint offset table final count set to 76 > omega (75).", mut_hint_weight)
+    add_fips204_neg_case("mldsa87-fips204-hint-weight-exceeds-omega", "Locally generated FIPS 204 ML-DSA-87 structural negative: hint offset table final count set to 76 > omega (75).", mut_hint_weight)
 
     # 53. hint indices unsorted (swap two indices within one polynomial)
     def mut_hint_unsorted(sig: bytes, _pae: bytes, _sk: Any) -> bytes:
@@ -3261,7 +3294,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
             prev = lim
         raise AssertionError("No polynomial with >=2 hints found")
 
-    add_acvp_case("mldsa87-acvp-hint-unsorted-indices", "NIST ACVP / Wycheproof ML-DSA-87 negative: hint indices within a polynomial are not strictly increasing (swapped).", mut_hint_unsorted)
+    add_fips204_neg_case("mldsa87-fips204-hint-unsorted-indices", "Locally generated FIPS 204 ML-DSA-87 structural negative: hint indices within a polynomial are not strictly increasing (swapped).", mut_hint_unsorted)
 
     # 54. hint duplicate index (set y[prev+1] == y[prev])
     def mut_hint_dup(sig: bytes, _pae: bytes, _sk: Any) -> bytes:
@@ -3276,7 +3309,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
             prev = lim
         raise AssertionError("No polynomial with >=2 hints found")
 
-    add_acvp_case("mldsa87-acvp-hint-duplicate-index", "NIST ACVP / Wycheproof ML-DSA-87 negative: duplicate hint index within a polynomial violates FIPS 204 Algorithm 21.", mut_hint_dup)
+    add_fips204_neg_case("mldsa87-fips204-hint-duplicate-index", "Locally generated FIPS 204 ML-DSA-87 structural negative: duplicate hint index within a polynomial violates FIPS 204 Algorithm 21.", mut_hint_dup)
 
     # 55. hint non-zero trailing padding
     def mut_hint_padding(sig: bytes, _pae: bytes, _sk: Any) -> bytes:
@@ -3287,7 +3320,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         b[h_off + used] = 0x01
         return bytes(b)
 
-    add_acvp_case("mldsa87-acvp-hint-nonzero-padding", "NIST ACVP / Wycheproof ML-DSA-87 negative: non-zero byte in unused hint padding region violates FIPS 204 Algorithm 21.", mut_hint_padding)
+    add_fips204_neg_case("mldsa87-fips204-hint-nonzero-padding", "Locally generated FIPS 204 ML-DSA-87 structural negative: non-zero byte in unused hint padding region violates FIPS 204 Algorithm 21.", mut_hint_padding)
 
     # 56. hint non-monotonic cumulative offset table
     def mut_hint_nonmono(sig: bytes, _pae: bytes, _sk: Any) -> bytes:
@@ -3299,16 +3332,16 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
                 return bytes(b)
         raise AssertionError("No non-zero hint offset found")
 
-    add_acvp_case("mldsa87-acvp-hint-nonmonotonic-offsets", "NIST ACVP / Wycheproof ML-DSA-87 negative: decreasing cumulative hint offset table violates FIPS 204 Algorithm 21.", mut_hint_nonmono)
+    add_fips204_neg_case("mldsa87-fips204-hint-nonmonotonic-offsets", "Locally generated FIPS 204 ML-DSA-87 structural negative: decreasing cumulative hint offset table violates FIPS 204 Algorithm 21.", mut_hint_nonmono)
 
     # 57. truncated signature (4626 bytes)
-    add_acvp_case("mldsa87-acvp-truncated-signature", "NIST ACVP / Wycheproof ML-DSA-87 negative: truncated signature (4,626 bytes != 4,627).", lambda sig, _p, _s: sig[:-1])
+    add_fips204_neg_case("mldsa87-fips204-truncated-signature", "Locally generated FIPS 204 ML-DSA-87 boundary negative: truncated signature (4,626 bytes != 4,627).", lambda sig, _p, _s: sig[:-1])
 
     # 58. oversized signature (4628 bytes)
-    add_acvp_case("mldsa87-acvp-oversized-signature", "NIST ACVP / Wycheproof ML-DSA-87 negative: oversized signature (4,628 bytes != 4,627).", lambda sig, _p, _s: sig + b"\x00")
+    add_fips204_neg_case("mldsa87-fips204-oversized-signature", "Locally generated FIPS 204 ML-DSA-87 boundary negative: oversized signature (4,628 bytes != 4,627).", lambda sig, _p, _s: sig + b"\x00")
 
     # 59. non-empty ctx mismatch
-    add_acvp_case("mldsa87-acvp-non-empty-ctx-mismatch", "NIST ACVP / Wycheproof ML-DSA-87 negative: valid FIPS 204 signature computed with non-empty ctx rejected under required empty ctx.", None, ctx_override=b"non-empty-ctx")
+    add_fips204_neg_case("mldsa87-fips204-non-empty-ctx-mismatch", "Locally generated FIPS 204 ML-DSA-87 boundary negative: valid FIPS 204 signature computed with non-empty ctx rejected under required empty ctx.", None, ctx_override=b"non-empty-ctx")
 
     # 60. corrupted c_tilde
     def mut_ctilde(sig: bytes, _pae: bytes, _sk: Any) -> bytes:
@@ -3316,7 +3349,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         b[0] ^= 0x01
         return bytes(b)
 
-    add_acvp_case("mldsa87-acvp-corrupted-c-tilde", "NIST ACVP / Wycheproof ML-DSA-87 negative: 1-bit flip in commitment hash c_tilde.", mut_ctilde)
+    add_fips204_neg_case("mldsa87-fips204-corrupted-c-tilde", "Locally generated FIPS 204 ML-DSA-87 structural negative: 1-bit flip in commitment hash c_tilde.", mut_ctilde)
 
     # 61. wrong-length pubkey (2591 bytes -> key_mismatch)
     class BadLenMlDsaKey:
@@ -3336,8 +3369,8 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     bb = BundleBuilder(base_idx)
     bb.add_publication(pub)
     prof = std_work_profile(bb, [bad_pk_key])
-    bb.add_tool_call(bad_pk_key, prof, cmd="acvp:wrong-pk-len")
-    register("mldsa87-acvp-wrong-length-pubkey", "acvp", "NIST ACVP / Wycheproof ML-DSA-87 negative: truncated public key (2,591 bytes != 2,592) fails Layer 1 signature with key_mismatch.", bb, expect_failed=1, expect_incomplete=0, must_have_findings=[(1, "signature", "failed", "key_mismatch")])
+    bb.add_tool_call(bad_pk_key, prof, cmd="fips204:wrong-pk-len")
+    register("mldsa87-fips204-wrong-length-pubkey", "fips204_negative", "Locally generated FIPS 204 ML-DSA-87 boundary negative: truncated public key (2,591 bytes != 2,592) fails Layer 1 signature with key_mismatch.", bb, expect_failed=1, expect_incomplete=0, must_have_findings=[(1, "signature", "failed", "key_mismatch")])
 
     # 62. tampered payload with recomputed ref (original signature over pre-tamper payload -> bad_signature)
     bb = BundleBuilder(base_idx)
@@ -3346,7 +3379,80 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     def mut_wrong_msg(_sig: bytes, _pae: bytes, sk: MlDsa87Key) -> bytes:
         return sk.sign(b"DSSEv1 46 application/vnd.r5e.provenance-evidence+json;v=2 2 {}")
     bb.add_tool_call(gw, prof, cmd="tampered", sig_mutator=mut_wrong_msg)
-    register("mldsa87-tampered-payload-bad-signature", "acvp", "ML-DSA-87 signature computed over a different payload fails verification (bad_signature).", bb, expect_failed=1, expect_incomplete=0, must_have_findings=[(1, "signature", "failed", "bad_signature")])
+    register("mldsa87-tampered-payload-bad-signature", "fips204_negative", "Locally generated FIPS 204 ML-DSA-87 negative: signature computed over a different payload fails verification (bad_signature).", bb, expect_failed=1, expect_incomplete=0, must_have_findings=[(1, "signature", "failed", "bad_signature")])
+
+    # 65. cross-suite-citations-foreign-hash-rejected-on-extension-kind
+    ext_kind_path = "example.com/v1/AuditLink"
+    ext_def = {
+        "conformsTo": [],
+        "description": "Custom extension kind declaring a crossSuiteCitations field to verify foreign-hash exemptions remain strictly scoped to provenance.r5e.io/v2/Checkpoint.",
+        "format": "r5e.kind-definition/v1",
+        "kind": ext_kind_path,
+        "naming": {"mode": "content"},
+        "requiresAuthority": False,
+        "schema": {
+            "additionalProperties": False,
+            "nonEmpty": ["crossSuiteCitations"],
+            "properties": {
+                "crossSuiteCitations": {
+                    "items": {
+                        "additionalProperties": False,
+                        "properties": {
+                            "chain": {"pattern": "^evidence:[a-z0-9-]+:[0-9a-f]+$", "type": "string"},
+                            "root": {"pattern": "^[a-z0-9-]+:[0-9a-f]+$", "type": "string"},
+                            "stream": {"pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$", "type": "string"},
+                            "suite": {"pattern": "^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9-]*$", "type": "string"},
+                            "treeSize": {"minimum": 1, "type": "integer"},
+                        },
+                        "required": ["suite", "chain", "stream", "treeSize", "root"],
+                        "type": "object",
+                    },
+                    "type": "array",
+                    "unique": True,
+                }
+            },
+            "required": ["crossSuiteCitations"],
+        },
+        "signatures": 1,
+        "substrate": "event",
+    }
+    bb = BundleBuilder(base_idx)
+    ext_def_ref = bb.add_json_blob(ext_def)
+    bb.add_publication(pub, extra_defs={ext_kind_path: ext_def_ref})
+    ext_prof = bb.make_profile(
+        [
+            {
+                "actorPrefixes": ["urn:r5e:gateway:"],
+                "issuerKeys": [gw.keyid],
+                "sealerKeys": [],
+                "streamPrefix": "urn:r5e:stream:vectors:",
+            }
+        ],
+        schema_overrides={ext_kind_path: ext_def_ref},
+    )
+    bb.add_record(
+        kind="AuditLink",
+        api_version="example.com/v1",
+        body={
+            "crossSuiteCitations": [
+                {
+                    "chain": legacy_chain,
+                    "root": legacy_root,
+                    "stream": "urn:r5e:stream:legacy:app",
+                    "suite": "r5e.suite/v2-sha256",
+                    "treeSize": 42,
+                }
+            ]
+        },
+        signers=[gw],
+        stream="urn:r5e:stream:vectors:audit-link",
+        seq=1,
+        previous=None,
+        captured_at="2026-12-03T12:15:00Z",
+        profile_ref=ext_prof,
+        schema_ref_override=ext_def_ref,
+    )
+    register("cross-suite-citations-foreign-hash-rejected-on-extension-kind", "negative", "Custom DefinitionPublished extension kind (example.com/v1/AuditLink) declaring crossSuiteCitations with a legacy sha256 ref fails body_does_not_match_definition; foreign-hash exemption applies strictly to top-level provenance.r5e.io/v2/Checkpoint.body.crossSuiteCitations[*].", bb, expect_failed=1, expect_incomplete=0, must_have_findings=[(2, "body", "failed", "body_does_not_match_definition")])
 
     # 63. es384-root-high-s-signature-rejected
     bb = BundleBuilder(base_idx)
@@ -3506,7 +3612,7 @@ def main() -> None:
                 shutil.rmtree(child)
     CASES_DIR.mkdir(parents=True, exist_ok=True)
 
-    counts = {"positive": 0, "incomplete": 0, "negative": 0, "acvp": 0}
+    counts = {"positive": 0, "incomplete": 0, "negative": 0, "fips204_negative": 0}
     for name, cat, case_meta, bundle, rep in cases:
         counts[cat] += 1
         cdir = CASES_DIR / name
