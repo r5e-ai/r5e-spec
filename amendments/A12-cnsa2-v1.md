@@ -34,7 +34,7 @@ On the default `r5e.suite/cnsa2-v1` verifier profile:
   - If `body.suite == "r5e.suite/cnsa2-v1"`: `ok`, `code: "ok"`, `about: "r5e.suite/cnsa2-v1"`.
 - In Layer 2 `start` validation (A6 Row 5), a failed `suite` finding fails the start record (`invalid_start_record`, `about: null`), leaving zero active roots.
 - Shipped `r5e.suite/cnsa2-v1` verifiers NEVER fall back to legacy `v2-sha256` / `ed25519` / `es256` when `suite` is omitted or absent. Historical pre-A12 archives require an explicitly selected opt-in historical profile and an explicitly trusted legacy SHA-256 genesis, never an automatic default.
-- When a bundle carries no `ChainStarted` record (such as standalone single-record, profile-mode, or direct `--trusted-root` bundles), no `suite` finding is emitted and the verifier strictly enforces `r5e.suite/cnsa2-v1`.
+- When a bundle carries no `ChainStarted` record (such as standalone single-record or profile-mode bundles), no `suite` finding is emitted and the verifier strictly enforces `r5e.suite/cnsa2-v1`.
 - The top-level `report.start` object retains its 6 fields (`chain`, `deployment`, `headCapturedAt`, `headRef`, `headSeq`, `stream`).
 
 ### 1.2 Bootstrap Commitment
@@ -64,6 +64,23 @@ The verifier enforces the active suite's exact hash tag (`sha384`) and digest le
 
 Signature algorithm enforcement (`ml-dsa-87` and root-only `es384`) is applied in Layer 1 `signature` checks (`unsupported_algorithm` / `algorithm_not_allowed_for_role`) and Layer 2 `body` checks (`keyBytes` and non-root body key fields), rather than rejecting dropped-algorithm `KeyID` syntax at the wire-schema envelope or profile layer.
 
+### 1.4 References, Key Identifiers, and RFC 9162 Merkle Trees (`sha384`)
+
+- **Content references:** `bytes:sha384:<hex(SHA-384(raw_bytes))>` (96 lowercase hex).
+- **Evidence references:** `evidence:sha384:<hex(SHA-384(canonical_payload_bytes))>` (96 lowercase hex).
+- **Event references:** `event:sha384:<96 lowercase hex>`.
+- **Key identifiers:**
+  ```text
+  keyid = "key:" || alg || ":sha384:" || hex(SHA-384(uvarint(len(alg)) || alg || raw_pk))
+  ```
+  where `uvarint` is unsigned LEB128 (`len("ml-dsa-87") = 9` -> `0x09`; `len("es384") = 5` -> `0x05`).
+- **RFC 9162 Merkle tree:**
+  ```text
+  leaf(d)    = SHA-384(0x00 || d)
+  node(l, r) = SHA-384(0x01 || l || r)
+  ```
+  where `d` is the 48-byte digest extracted from `evidence:sha384:<96 hex>`. Merkle roots and proof siblings are encoded `sha384:<96 lowercase hex>`.
+
 ### 1.5 Core & Provenance Pinning, Namespace-Scoped Extension Trust, and R5E Endorsement Visibility
 
 To guarantee that no bundle or third-party publisher can redefine Core or Provenance while allowing readers to choose which extension publishers or exact extension revisions to trust for each namespace:
@@ -85,23 +102,6 @@ To guarantee that no bundle or third-party publisher can redefine Core or Proven
    - `EpochSeal`, `Checkpoint`, `DefinitionPublished`: `len(sigs) == 1`, `sigs[0] == issuer`.
 3. **Namespace-Scoped Extension Trust:** For non-base extension kinds (neither `core.r5e.io/*` nor `provenance.r5e.io/*`), definitions resolve from bundle `blobs[]` or reader-installed definitions (`--definitions-dir`). A reader's `--trusted-publisher <keyid>=<namespace,...>` pin authenticates ONLY kinds in `<namespace>` (or subdomains `*.<namespace>`) and NEVER redefines `core.r5e.io/*` or `provenance.r5e.io/*`. An extension record's definition is **authenticated** iff its `publication` finding is `ok` under the reader's namespace-scoped publisher pins OR its exact `schemaRef` is locally installed. When an extension record's definition is NOT authenticated under the reader's pins, its signature and body still verify, and Layer 2 `authority` reports authority as unestablished (`code: "unauthenticated_definition"`, `about: schemaRef`, `result: "failed"` if `publication == failed`, else `"incomplete"` — never `ok`, never trusting `requiresAuthority: false`).
 4. **Definition Revision & Separate R5E Endorsement Visibility (`report.definitions`):** R5E endorsement of an extension revision is a separate claim backed exclusively by cryptographic evidence (`DefinitionPublished`) signed by a key pinned via `--r5e-endorser` (`r5eEndorsers`) — distinct from `--trusted-publisher` so customer authority under a trusted third-party publisher succeeds cleanly (`exit 0`) even without R5E endorsement, and R5E endorsement alone does not override the reader's publisher pins. Whenever a bundle contains at least one opened non-base extension record, the canonical report includes a top-level `"definitions"` array (omitted when empty), deduplicated by `(kind, schemaRef)` and sorted by `(kind, schemaRef)` UTF-8 byte order, where each entry carries `kind`, `schemaRef`, `r5eEndorsed` (`true|false`), and `r5eEndorsementRef` (`null` or the lowest UTF-8 verified R5E `DefinitionPublished` record reference).
-
-### 1.4 References, Key Identifiers, and RFC 9162 Merkle Trees (`sha384`)
-
-- **Content references:** `bytes:sha384:<hex(SHA-384(raw_bytes))>` (96 lowercase hex).
-- **Evidence references:** `evidence:sha384:<hex(SHA-384(canonical_payload_bytes))>` (96 lowercase hex).
-- **Event references:** `event:sha384:<96 lowercase hex>`.
-- **Key identifiers:**
-  ```text
-  keyid = "key:" || alg || ":sha384:" || hex(SHA-384(uvarint(len(alg)) || alg || raw_pk))
-  ```
-  where `uvarint` is unsigned LEB128 (`len("ml-dsa-87") = 9` -> `0x09`; `len("es384") = 5` -> `0x05`).
-- **RFC 9162 Merkle tree:**
-  ```text
-  leaf(d)    = SHA-384(0x00 || d)
-  node(l, r) = SHA-384(0x01 || l || r)
-  ```
-  where `d` is the 48-byte digest extracted from `evidence:sha384:<96 hex>`. Merkle roots and proof siblings are encoded `sha384:<96 lowercase hex>`.
 
 ---
 
