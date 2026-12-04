@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verify canonical hash integrity of the 28 Amendment A12 (r5e.suite/cnsa2-v1) base
-definitions, 5 hash-neutral wire schemas, 84 active cnsa2-v1 conformance vectors,
+definitions, 5 hash-neutral wire schemas, 85 active cnsa2-v1 conformance vectors,
 30 verbatim upstream NIST ACVP ML-DSA-87 sigVer vectors, 42 verbatim upstream C2SP
 Wycheproof ML-DSA-87 verify vectors, archived pre-A12 legacy cases, and untouched
 historical r5e-api Block 0 artifacts."""
@@ -40,7 +40,7 @@ EXPECTED_PUBLISHER_KEY_ID = (
     "key:es256:sha256:2685eeac8d06dd75811f6b14fb45bde55c657957e3adface2ff8b0379c31cc33"
 )
 
-EXPECTED_ACTIVE_CASES = 84
+EXPECTED_ACTIVE_CASES = 85
 EXPECTED_LEGACY_CASES = 162
 EXPECTED_ACVP_TESTS = 30
 EXPECTED_WYCHEPROOF_TESTS = 42
@@ -208,7 +208,7 @@ class SpecIntegrityTests(unittest.TestCase):
                 alg_schema = sc["allOf"][0]["properties"]["keys"]["items"]["properties"]["algorithm"]
                 self.assertEqual(alg_schema, {"pattern": "^[a-z0-9-]+$", "type": "string"})
 
-    def test_84_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
+    def test_85_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
         case_dirs = sorted(p for p in CASES_DIR.iterdir() if p.is_dir())
         self.assertEqual(len(case_dirs), EXPECTED_ACTIVE_CASES)
 
@@ -276,12 +276,39 @@ class SpecIntegrityTests(unittest.TestCase):
         self.assertFalse(gen.mldsa87_verify(pk_z, pae, sig_z))
         self.assertTrue(gen.mldsa87_verify_lax_no_z_bound(pk_z, pae, sig_z))
 
-        # Explicitly verify two-reader acceptance: Reader A and Reader B evaluate the EXACT same bundle bytes
+        # Explicitly verify two-reader acceptance: Reader A (trusted publisher), Reader B (wrong namespace),
+        # and Reader C (zero publisher pins) evaluate the EXACT same sealed bundle bytes with a non-empty
+        # RFC 9162 SHA-384 Merkle inclusion proof covering ReleaseAttestation.
         b_trusted = (CASES_DIR / "extension-two-reader-trusted-publisher" / "bundle.json").read_bytes()
         b_untrusted = (CASES_DIR / "extension-two-reader-untrusted-publisher" / "bundle.json").read_bytes()
+        b_nopin = (CASES_DIR / "extension-two-reader-no-publisher-pin" / "bundle.json").read_bytes()
         self.assertEqual(b_trusted, b_untrusted)
-        # Verify Reader B on the R5E-endorsed bundle STILL sees r5eEndorsed=True while authority stays unestablished
+        self.assertEqual(b_trusted, b_nopin)
+        sealed_two_reader = parse_strict_json(b_trusted)
+        self.assertEqual(len(sealed_two_reader["seals"]), 1)
+        self.assertEqual(len(sealed_two_reader["proofs"]), 1)
+        self.assertGreaterEqual(len(sealed_two_reader["proofs"][0]["siblings"]), 1)
+        for case_name in (
+            "extension-two-reader-trusted-publisher",
+            "extension-two-reader-untrusted-publisher",
+            "extension-two-reader-no-publisher-pin",
+            "extension-two-reader-r5e-endorsed",
+        ):
+            rep_tr = parse_strict_json((CASES_DIR / case_name / "expected-report.json").read_bytes())
+            self.assertEqual(rep_tr["summary"]["failed"], 0, case_name)
+            self.assertTrue(
+                any(f["layer"] == 3 and f["check"] == "epoch" and f["result"] == "ok" for f in rep_tr["findings"]),
+                f"Missing epoch:ok in {case_name}",
+            )
+            self.assertTrue(
+                any(f["layer"] == 3 and f["check"] == "membership" and f["result"] == "ok" for f in rep_tr["findings"]),
+                f"Missing membership:ok in {case_name}",
+            )
+        # Verify Reader B on the sealed R5E-endorsed bundle STILL sees r5eEndorsed=True while authority stays unestablished
         end_bundle = parse_strict_json((CASES_DIR / "extension-two-reader-r5e-endorsed" / "bundle.json").read_bytes())
+        self.assertEqual(len(end_bundle["seals"]), 1)
+        self.assertEqual(len(end_bundle["proofs"]), 1)
+        self.assertGreaterEqual(len(end_bundle["proofs"][0]["siblings"]), 1)
         end_meta = parse_strict_json((CASES_DIR / "extension-two-reader-r5e-endorsed" / "case.json").read_bytes())
         reader_b_end_meta = dict(end_meta)
         reader_b_end_meta["trustedPublishers"] = [p for p in end_meta["trustedPublishers"] if not p.endswith("=acme.example.com")]
@@ -360,6 +387,18 @@ class SpecIntegrityTests(unittest.TestCase):
             prov["upstreamSha256"],
             "54adffe10f6dad7941ffd97f77ad4e5c85cb3a54d44cf5ce1c95cb1757b9ba14",
         )
+        self.assertEqual(prov["upstreamTestCount"], 241)
+        self.assertEqual(prov["upstreamGroupCount"], 26)
+        self.assertEqual(prov["selectedTestCount"], EXPECTED_WYCHEPROOF_TESTS)
+        self.assertEqual(prov["selectedGroupCount"], len(wp["testGroups"]))
+        criteria = prov["selectionCriteria"]
+        self.assertEqual(len(criteria), len(wp["testGroups"]))
+        for entry, tg in zip(criteria, wp["testGroups"], strict=True):
+            self.assertEqual(entry["tcIds"], [tc["tcId"] for tc in tg["tests"]])
+            self.assertEqual(entry["selected"], len(tg["tests"]))
+        observed_flags = sorted({fl for tg in wp["testGroups"] for tc in tg["tests"] for fl in tc.get("flags", [])})
+        self.assertEqual(prov["coveredFlags"], observed_flags)
+        self.assertEqual(len(observed_flags), 13)
         self.assertEqual(wp["algorithm"], "ML-DSA-87")
 
         sys.path.insert(0, str(REPO_ROOT / "scripts"))

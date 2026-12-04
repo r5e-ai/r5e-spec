@@ -14,7 +14,7 @@
       "code": "ok",
       "layer": 1,
       "result": "ok",
-      "subject": "evidence:sha384:04148d7048b920308375330fca4ff37e6fb5f6fc5d5b992cb271e2bfb8c66a11ac1c97b3e85d107c30934d0652bf8e40"
+      "subject": "evidence:sha384:13cd7a722276209ae094bc26c488d86176f55bf282d5b179b3575d32f26fe1447cd1712dd0ee9644ba5e3728863e4953"
     },
     {
       "about": "key:es384:sha384:64b7a405fff3d9398ed8140b6851d1075636a55961882487d2a206a4ea2f1e0e47a174fba5a109790152db81535fb938",
@@ -22,7 +22,7 @@
       "code": "ok",
       "layer": 1,
       "result": "ok",
-      "subject": "evidence:sha384:04148d7048b920308375330fca4ff37e6fb5f6fc5d5b992cb271e2bfb8c66a11ac1c97b3e85d107c30934d0652bf8e40"
+      "subject": "evidence:sha384:13cd7a722276209ae094bc26c488d86176f55bf282d5b179b3575d32f26fe1447cd1712dd0ee9644ba5e3728863e4953"
     },
     {
       "about": "key:ml-dsa-87:sha384:0e7d51c9f76faead1fcc5e45392b58e414a200e8414f32f652880f8827fdde8397f4e7e2fba19704fa1e59caea45e4d1",
@@ -30,7 +30,23 @@
       "code": "ok",
       "layer": 1,
       "result": "ok",
-      "subject": "evidence:sha384:04148d7048b920308375330fca4ff37e6fb5f6fc5d5b992cb271e2bfb8c66a11ac1c97b3e85d107c30934d0652bf8e40"
+      "subject": "evidence:sha384:13cd7a722276209ae094bc26c488d86176f55bf282d5b179b3575d32f26fe1447cd1712dd0ee9644ba5e3728863e4953"
+    },
+    {
+      "about": null,
+      "check": "identity",
+      "code": "ok",
+      "layer": 1,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
+    },
+    {
+      "about": "key:ml-dsa-87:sha384:05483f1da4f0874fd67b8118dab4e653bcf485c1c4bc68774f576cabe1116456aa2f774d4901369d56cad0ff02db3d48",
+      "check": "signature",
+      "code": "ok",
+      "layer": 1,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
     },
     {
       "about": null,
@@ -62,7 +78,7 @@
       "code": "ok",
       "layer": 1,
       "result": "ok",
-      "subject": "evidence:sha384:34d06f46a5a13c905677f64e9fad81d354d463f14a99d58ef0fefdfd95ce3b37c24144f9ce5b3937349462a41c74351d"
+      "subject": "evidence:sha384:2e512c4430c6af83e146a75d65672ed8f135ad526b1cd2246ac142b55b6128b4c98aed36535b4ca0b7b597e5f33156c1"
     },
     {
       "about": "key:ml-dsa-87:sha384:e1da6d02ea47c9081d775a77d6b47b872da08c784c1026c715f2c92ca0c5813f0f60c634e527375bfc4f834615b72b9e",
@@ -70,7 +86,47 @@
       "code": "ok",
       "layer": 1,
       "result": "ok",
-      "subject": "evidence:sha384:34d06f46a5a13c905677f64e9fad81d354d463f14a99d58ef0fefdfd95ce3b37c24144f9ce5b3937349462a41c74351d"
+      "subject": "evidence:sha384:2e512c4430c6af83e146a75d65672ed8f135ad526b1cd2246ac142b55b6128b4c98aed36535b4ca0b7b597e5f33156c1"
+    },
+    {
+      "about": null,
+      "check": "identity",
+      "code": "ok",
+      "layer": 1,
+      "result": "ok",
+      "subject": "evidence:sha384:55cecabba6404694532d003fcacd5d4899ee790d5ac3b2605adfc00c40b664f39617cb22f4361349c1dddb9fb08069d1"
+    },
+    {
+      "about": "key:es384:sha384:64b7a405fff3d9398ed8140b6851d1075636a55961882487d2a206a4ea2f1e0e47a174fba5a109790152db81535fb938",
+      "check": "signature",
+      "code": "ok",
+      "layer": 1,
+      "result": "ok",
+      "subject": "evidence:sha384:55cecabba6404694532d003fcacd5d4899ee790d5ac3b2605adfc00c40b664f39617cb22f4361349c1dddb9fb08069d1"
+    },
+    {
+      "about": "key:ml-dsa-87:sha384:0e7d51c9f76faead1fcc5e45392b58e414a200e8414f32f652880f8827fdde8397f4e7e2fba19704fa1e59caea45e4d1",
+      "check": "signature",
+      "code": "ok",
+      "layer": 1,
+      "result": "ok",
+      "subject": "evidence:sha384:55cecabba6404694532d003fcacd5d4899ee790d5ac3b2605adfc00c40b664f39617cb22f4361349c1dddb9fb08069d1"
+    },
+    {
+      "about": null,
+      "check": "identity",
+      "code": "ok",
+      "layer": 1,
+      "result": "ok",
+      "subject": "evidence:sha384:7421a3e0ecea35a628826b4e79439fd6d27b4bc125b8162618422121b4f197df467067d764a9742f3d55afd8e69ccaa8"
+    },
+    {
+      "about": "key:ml-dsa-87:sha384:e1da6d02ea47c9081d775a77d6b47b872da08c784c1026c715f2c92ca0c5813f0f60c634e527375bfc4f834615b72b9e",
+      "check": "signature",
+      "code": "ok",
+      "layer": 1,
+      "result": "ok",
+      "subject": "evidence:sha384:7421a3e0ecea35a628826b4e79439fd6d27b4bc125b8162618422121b4f197df467067d764a9742f3d55afd8e69ccaa8"
     },
     {
       "about": null,
@@ -134,7 +190,7 @@
       "code": "ok",
       "layer": 2,
       "result": "ok",
-      "subject": "evidence:sha384:04148d7048b920308375330fca4ff37e6fb5f6fc5d5b992cb271e2bfb8c66a11ac1c97b3e85d107c30934d0652bf8e40"
+      "subject": "evidence:sha384:13cd7a722276209ae094bc26c488d86176f55bf282d5b179b3575d32f26fe1447cd1712dd0ee9644ba5e3728863e4953"
     },
     {
       "about": "provenance.r5e.io/v2/Endorsement",
@@ -142,15 +198,15 @@
       "code": "ok",
       "layer": 2,
       "result": "ok",
-      "subject": "evidence:sha384:04148d7048b920308375330fca4ff37e6fb5f6fc5d5b992cb271e2bfb8c66a11ac1c97b3e85d107c30934d0652bf8e40"
+      "subject": "evidence:sha384:13cd7a722276209ae094bc26c488d86176f55bf282d5b179b3575d32f26fe1447cd1712dd0ee9644ba5e3728863e4953"
     },
     {
-      "about": "bytes:sha384:fe0ac2ffade6c21c5753f28be91ee46bbd19e971f569d38316de1ace68d67a903a7fd1b0a4ef61f9d68b29cbc03b6966",
+      "about": "bytes:sha384:98c1e4a4da6247edb26298e4c4100112eae93628c4b8f04253dc3dd4e65c0c45baaad0c44ae13ebf737a9ecd87739fad",
       "check": "profile_bounds",
       "code": "ok",
       "layer": 2,
       "result": "ok",
-      "subject": "evidence:sha384:04148d7048b920308375330fca4ff37e6fb5f6fc5d5b992cb271e2bfb8c66a11ac1c97b3e85d107c30934d0652bf8e40"
+      "subject": "evidence:sha384:13cd7a722276209ae094bc26c488d86176f55bf282d5b179b3575d32f26fe1447cd1712dd0ee9644ba5e3728863e4953"
     },
     {
       "about": "evidence:sha384:c56c9f25b2bdc5b08ef97591c192e454237c16b182534b1445b5f3c874872d21b63f86d6e085aa1e65ce749e587ce5a5",
@@ -158,7 +214,47 @@
       "code": "ok",
       "layer": 2,
       "result": "ok",
-      "subject": "evidence:sha384:04148d7048b920308375330fca4ff37e6fb5f6fc5d5b992cb271e2bfb8c66a11ac1c97b3e85d107c30934d0652bf8e40"
+      "subject": "evidence:sha384:13cd7a722276209ae094bc26c488d86176f55bf282d5b179b3575d32f26fe1447cd1712dd0ee9644ba5e3728863e4953"
+    },
+    {
+      "about": "evidence:sha384:13cd7a722276209ae094bc26c488d86176f55bf282d5b179b3575d32f26fe1447cd1712dd0ee9644ba5e3728863e4953",
+      "check": "authority",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
+    },
+    {
+      "about": "provenance.r5e.io/v2/EpochSeal",
+      "check": "body",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
+    },
+    {
+      "about": "bytes:sha384:4d6734e2148aee319cf978ec36d17f50d51ddf2dd6b29ca636c49b2b5deb298cfaf3b39ba54cabcd3a2b4cacbe43fa62",
+      "check": "content",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
+    },
+    {
+      "about": "bytes:sha384:98c1e4a4da6247edb26298e4c4100112eae93628c4b8f04253dc3dd4e65c0c45baaad0c44ae13ebf737a9ecd87739fad",
+      "check": "profile_bounds",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
+    },
+    {
+      "about": "evidence:sha384:c56c9f25b2bdc5b08ef97591c192e454237c16b182534b1445b5f3c874872d21b63f86d6e085aa1e65ce749e587ce5a5",
+      "check": "publication",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
     },
     {
       "about": "provenance.r5e.io/v2/Deployment",
@@ -201,12 +297,84 @@
       "subject": "evidence:sha384:1ec63cf64b2c621dab8fe80c0e43fb58e3e7d5dae8f5a97c0763aeb2a2aff56522b66d0f8c926e5fb22bbb660113b246"
     },
     {
+      "about": "evidence:sha384:55cecabba6404694532d003fcacd5d4899ee790d5ac3b2605adfc00c40b664f39617cb22f4361349c1dddb9fb08069d1",
+      "check": "authority",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:2e512c4430c6af83e146a75d65672ed8f135ad526b1cd2246ac142b55b6128b4c98aed36535b4ca0b7b597e5f33156c1"
+    },
+    {
+      "about": "provenance.r5e.io/v2/ToolCall",
+      "check": "body",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:2e512c4430c6af83e146a75d65672ed8f135ad526b1cd2246ac142b55b6128b4c98aed36535b4ca0b7b597e5f33156c1"
+    },
+    {
+      "about": "bytes:sha384:72cadb51edfb57f94bf6b9dff1fad170aee081eff5680131b54bd25425640f2ed314979915ffb8038129d073b2651d7e",
+      "check": "content",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:2e512c4430c6af83e146a75d65672ed8f135ad526b1cd2246ac142b55b6128b4c98aed36535b4ca0b7b597e5f33156c1"
+    },
+    {
+      "about": "bytes:sha384:98c1e4a4da6247edb26298e4c4100112eae93628c4b8f04253dc3dd4e65c0c45baaad0c44ae13ebf737a9ecd87739fad",
+      "check": "profile_bounds",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:2e512c4430c6af83e146a75d65672ed8f135ad526b1cd2246ac142b55b6128b4c98aed36535b4ca0b7b597e5f33156c1"
+    },
+    {
+      "about": "evidence:sha384:c56c9f25b2bdc5b08ef97591c192e454237c16b182534b1445b5f3c874872d21b63f86d6e085aa1e65ce749e587ce5a5",
+      "check": "publication",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:2e512c4430c6af83e146a75d65672ed8f135ad526b1cd2246ac142b55b6128b4c98aed36535b4ca0b7b597e5f33156c1"
+    },
+    {
+      "about": "key:ml-dsa-87:sha384:0e7d51c9f76faead1fcc5e45392b58e414a200e8414f32f652880f8827fdde8397f4e7e2fba19704fa1e59caea45e4d1",
+      "check": "authority",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:55cecabba6404694532d003fcacd5d4899ee790d5ac3b2605adfc00c40b664f39617cb22f4361349c1dddb9fb08069d1"
+    },
+    {
+      "about": "provenance.r5e.io/v2/Endorsement",
+      "check": "body",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:55cecabba6404694532d003fcacd5d4899ee790d5ac3b2605adfc00c40b664f39617cb22f4361349c1dddb9fb08069d1"
+    },
+    {
+      "about": "bytes:sha384:98c1e4a4da6247edb26298e4c4100112eae93628c4b8f04253dc3dd4e65c0c45baaad0c44ae13ebf737a9ecd87739fad",
+      "check": "profile_bounds",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:55cecabba6404694532d003fcacd5d4899ee790d5ac3b2605adfc00c40b664f39617cb22f4361349c1dddb9fb08069d1"
+    },
+    {
+      "about": "evidence:sha384:c56c9f25b2bdc5b08ef97591c192e454237c16b182534b1445b5f3c874872d21b63f86d6e085aa1e65ce749e587ce5a5",
+      "check": "publication",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:55cecabba6404694532d003fcacd5d4899ee790d5ac3b2605adfc00c40b664f39617cb22f4361349c1dddb9fb08069d1"
+    },
+    {
       "about": "bytes:sha384:ccd0c3c28de39b0a56a591a43b2509ddd685e190a58ed7d1d773933c62f0197bf746b8d8ba9c7caee36f89e4e7f4f696",
       "check": "authority",
       "code": "unauthenticated_definition",
       "layer": 2,
       "result": "incomplete",
-      "subject": "evidence:sha384:34d06f46a5a13c905677f64e9fad81d354d463f14a99d58ef0fefdfd95ce3b37c24144f9ce5b3937349462a41c74351d"
+      "subject": "evidence:sha384:7421a3e0ecea35a628826b4e79439fd6d27b4bc125b8162618422121b4f197df467067d764a9742f3d55afd8e69ccaa8"
     },
     {
       "about": "acme.example.com/v1/ReleaseAttestation",
@@ -214,15 +382,23 @@
       "code": "ok",
       "layer": 2,
       "result": "ok",
-      "subject": "evidence:sha384:34d06f46a5a13c905677f64e9fad81d354d463f14a99d58ef0fefdfd95ce3b37c24144f9ce5b3937349462a41c74351d"
+      "subject": "evidence:sha384:7421a3e0ecea35a628826b4e79439fd6d27b4bc125b8162618422121b4f197df467067d764a9742f3d55afd8e69ccaa8"
     },
     {
-      "about": "bytes:sha384:fe0ac2ffade6c21c5753f28be91ee46bbd19e971f569d38316de1ace68d67a903a7fd1b0a4ef61f9d68b29cbc03b6966",
+      "about": "evidence:sha384:2e512c4430c6af83e146a75d65672ed8f135ad526b1cd2246ac142b55b6128b4c98aed36535b4ca0b7b597e5f33156c1",
+      "check": "previous",
+      "code": "ok",
+      "layer": 2,
+      "result": "ok",
+      "subject": "evidence:sha384:7421a3e0ecea35a628826b4e79439fd6d27b4bc125b8162618422121b4f197df467067d764a9742f3d55afd8e69ccaa8"
+    },
+    {
+      "about": "bytes:sha384:98c1e4a4da6247edb26298e4c4100112eae93628c4b8f04253dc3dd4e65c0c45baaad0c44ae13ebf737a9ecd87739fad",
       "check": "profile_bounds",
       "code": "ok",
       "layer": 2,
       "result": "ok",
-      "subject": "evidence:sha384:34d06f46a5a13c905677f64e9fad81d354d463f14a99d58ef0fefdfd95ce3b37c24144f9ce5b3937349462a41c74351d"
+      "subject": "evidence:sha384:7421a3e0ecea35a628826b4e79439fd6d27b4bc125b8162618422121b4f197df467067d764a9742f3d55afd8e69ccaa8"
     },
     {
       "about": "evidence:sha384:da8a17c4782f1a8a6b8f25c13fb64182d2d653bb94ee89162135c11fdd5270a90656e4465943ec578561d12d8c8481f2",
@@ -230,7 +406,7 @@
       "code": "publisher_not_trusted",
       "layer": 2,
       "result": "incomplete",
-      "subject": "evidence:sha384:34d06f46a5a13c905677f64e9fad81d354d463f14a99d58ef0fefdfd95ce3b37c24144f9ce5b3937349462a41c74351d"
+      "subject": "evidence:sha384:7421a3e0ecea35a628826b4e79439fd6d27b4bc125b8162618422121b4f197df467067d764a9742f3d55afd8e69ccaa8"
     },
     {
       "about": "provenance.r5e.io/v2/ChainStarted",
@@ -767,6 +943,30 @@
       "layer": 2,
       "result": "incomplete",
       "subject": "evidence:sha384:da8a17c4782f1a8a6b8f25c13fb64182d2d653bb94ee89162135c11fdd5270a90656e4465943ec578561d12d8c8481f2"
+    },
+    {
+      "about": "seq:1-2",
+      "check": "epoch",
+      "code": "ok",
+      "layer": 3,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
+    },
+    {
+      "about": "key:ml-dsa-87:sha384:05483f1da4f0874fd67b8118dab4e653bcf485c1c4bc68774f576cabe1116456aa2f774d4901369d56cad0ff02db3d48",
+      "check": "sealer",
+      "code": "ok",
+      "layer": 3,
+      "result": "ok",
+      "subject": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52"
+    },
+    {
+      "about": "evidence:sha384:1d31529a87a17c3452bc980048873e75b6016102817418fb3a3ef22b56abf3c3d4eccedfdd37155c351b90b2b94e8d52",
+      "check": "membership",
+      "code": "ok",
+      "layer": 3,
+      "result": "ok",
+      "subject": "evidence:sha384:7421a3e0ecea35a628826b4e79439fd6d27b4bc125b8162618422121b4f197df467067d764a9742f3d55afd8e69ccaa8"
     }
   ],
   "format": "r5e.provenance-verify-report/v2",
@@ -781,6 +981,6 @@
   "summary": {
     "failed": 0,
     "incomplete": 3,
-    "ok": 92
+    "ok": 117
   }
 }

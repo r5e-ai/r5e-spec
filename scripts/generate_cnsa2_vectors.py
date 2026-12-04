@@ -4566,7 +4566,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     )
 
     # =======================================================================
-    # GROUP I: TWO-READER EXTENSION TRUST, R5E ENDORSEMENT & CORE PIN ACCEPTANCE (4 cases)
+    # GROUP I: TWO-READER EXTENSION TRUST, R5E ENDORSEMENT & CORE PIN ACCEPTANCE (5 cases)
     # =======================================================================
     acme_pub = kp.mldsa("acme-publisher")
     r5e_endorser = kp.mldsa("r5e-endorser")
@@ -4632,8 +4632,8 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
             [
                 {
                     "actorPrefixes": ["urn:r5e:gateway:", "urn:r5e:node:"],
-                    "issuerKeys": sorted([r_pqc.keyid, gw.keyid]),
-                    "sealerKeys": [],
+                    "issuerKeys": sorted([r_pqc.keyid, gw.keyid, sealer.keyid]),
+                    "sealerKeys": [sealer.keyid],
                     "streamPrefix": "urn:r5e:stream:vectors:",
                 }
             ],
@@ -4642,7 +4642,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         b_ext.add_record(
             "Endorsement",
             {
-                "kinds": [acme_ext_kind],
+                "kinds": ["provenance.r5e.io/v2/ToolCall", acme_ext_kind],
                 "mayEndorse": False,
                 "notAfter": "2026-12-04T00:00:00Z",
                 "notBefore": "2026-12-03T00:00:00Z",
@@ -4656,6 +4656,31 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
             work_prof,
         )
         b_ext.add_record(
+            "Endorsement",
+            {
+                "kinds": ["provenance.r5e.io/v2/EpochSeal"],
+                "mayEndorse": False,
+                "notAfter": "2026-12-04T00:00:00Z",
+                "notBefore": "2026-12-03T00:00:00Z",
+                "subject": sealer.keyid,
+            },
+            [r_pqc, r_hw],
+            "urn:r5e:stream:vectors:auth:acme-sealer",
+            1,
+            None,
+            "2026-12-03T11:01:00Z",
+            work_prof,
+        )
+        tc_ref, _ = b_ext.add_tool_call(
+            gw,
+            work_prof,
+            stream="urn:r5e:stream:vectors:acme:releases",
+            seq=1,
+            previous=None,
+            captured_at="2026-12-03T11:59:00Z",
+            cmd="build-release v1.0.0",
+        )
+        ext_rec_ref, _ = b_ext.add_record(
             kind="ReleaseAttestation",
             api_version="acme.example.com/v1",
             body={
@@ -4664,11 +4689,19 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
             },
             signers=[gw],
             stream="urn:r5e:stream:vectors:acme:releases",
-            seq=1,
-            previous=None,
+            seq=2,
+            previous=tc_ref,
             captured_at="2026-12-03T12:00:00Z",
             profile_ref=work_prof,
             schema_ref_override=ext_ref,
+        )
+        b_ext.add_epoch_seal(
+            sealer,
+            work_prof,
+            "urn:r5e:stream:vectors:acme:releases",
+            [tc_ref, ext_rec_ref],
+            captured_at="2026-12-03T12:05:00Z",
+            add_proof_indices=[1],
         )
         return b_ext, dep_r, ext_ref, r5e_end_ref
 
@@ -4677,25 +4710,31 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     rep_a = register(
         "extension-two-reader-trusted-publisher",
         "positive",
-        "Two-reader acceptance (Reader A): pins trustedChain and trusts Acme publisher scoped to acme.example.com without R5E endorsement -> signature ok, publication ok, authority ok (exit 0), report.definitions shows exact schemaRef and r5eEndorsed=false.",
+        "Two-reader acceptance (Reader A): sealed extension bundle with RFC 9162 SHA-384 Merkle inclusion proof; reader pins trustedChain and trusts Acme publisher scoped to acme.example.com without R5E endorsement -> signature ok, publication ok, authority ok, epoch ok, membership ok (exit 0), report.definitions shows exact schemaRef and r5eEndorsed=false.",
         bb_a,
         trusted_chain=dep_acme,
         trusted_publishers=[f"{pub.keyid}=r5e.io", f"{acme_pub.keyid}=acme.example.com"],
         expect_failed=0,
         expect_incomplete=0,
-        must_have_findings=[(1, "signature", "ok", "ok"), (2, "publication", "ok", "ok"), (2, "authority", "ok", "ok")],
+        must_have_findings=[
+            (1, "signature", "ok", "ok"),
+            (2, "publication", "ok", "ok"),
+            (2, "authority", "ok", "ok"),
+            (3, "epoch", "ok", "ok"),
+            (3, "membership", "ok", "ok"),
+        ],
     )
     assert rep_a.get("definitions") == [
         {"kind": acme_ext_kind, "r5eEndorsed": False, "r5eEndorsementRef": None, "schemaRef": acme_def_ref}
     ]
 
-    # 82. extension-two-reader-untrusted-publisher (Reader B: EXACT SAME BUNDLE, wrong/absent publisher scope -> authority unestablished, r5eEndorsed=false)
+    # 82. extension-two-reader-untrusted-publisher (Reader B: EXACT SAME SEALED BUNDLE, wrong publisher scope -> authority unestablished, epoch/membership ok, r5eEndorsed=false)
     bb_b, dep_acme_b, acme_def_ref_b, _ = build_acme_two_reader_bundle(include_r5e_endorsement=False)
     assert encode_canonical_json(bb_a.build()) == encode_canonical_json(bb_b.build())
     rep_b = register(
         "extension-two-reader-untrusted-publisher",
         "incomplete",
-        "Two-reader acceptance (Reader B): exact same signed extension bundle as Reader A, but Acme publisher is scoped only to other.example.com -> signature ok, authority unestablished (incomplete / unauthenticated_definition), report.definitions shows exact schemaRef and r5eEndorsed=false.",
+        "Two-reader acceptance (Reader B): byte-identical sealed extension bundle as Reader A, but Acme publisher is scoped only to other.example.com -> signature ok, body ok, epoch ok, membership ok, authority unestablished (incomplete / unauthenticated_definition), report.definitions shows exact schemaRef and r5eEndorsed=false.",
         bb_b,
         trusted_chain=dep_acme_b,
         trusted_publishers=[f"{pub.keyid}=r5e.io", f"{acme_pub.keyid}=other.example.com"],
@@ -4703,34 +4742,69 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         expect_incomplete=3,
         must_have_findings=[
             (1, "signature", "ok", "ok"),
+            (2, "body", "ok", "ok"),
             (2, "publication", "incomplete", "publisher_not_trusted"),
             (2, "authority", "incomplete", "unauthenticated_definition"),
+            (3, "epoch", "ok", "ok"),
+            (3, "membership", "ok", "ok"),
         ],
     )
     assert rep_b.get("definitions") == [
         {"kind": acme_ext_kind, "r5eEndorsed": False, "r5eEndorsementRef": None, "schemaRef": acme_def_ref_b}
     ]
 
-    # 83. extension-two-reader-r5e-endorsed (Same extension WITH separate cryptographic R5E endorsement evidence)
+    # 83. extension-two-reader-no-publisher-pin (Reader C: EXACT SAME SEALED BUNDLE, ZERO --trusted-publisher pins -> start/signature/body/epoch/membership ok, base ToolCall authority ok, extension authority incomplete/unauthenticated_definition)
+    bb_z, dep_acme_z, acme_def_ref_z, _ = build_acme_two_reader_bundle(include_r5e_endorsement=False)
+    assert encode_canonical_json(bb_a.build()) == encode_canonical_json(bb_z.build())
+    rep_z = register(
+        "extension-two-reader-no-publisher-pin",
+        "incomplete",
+        "Two-reader acceptance (zero-pin reader): byte-identical sealed extension bundle as Reader A/B, with trustedChain pinned and ZERO --trusted-publisher pins -> frozen Core/Provenance records still authenticate (start ok, ToolCall/EpochSeal authority ok), extension verifies signature/body/epoch/membership ok while authority stays unestablished (incomplete / unauthenticated_definition), report.definitions shows exact schemaRef and r5eEndorsed=false.",
+        bb_z,
+        trusted_chain=dep_acme_z,
+        trusted_publishers=[],
+        expect_failed=0,
+        expect_incomplete=10,
+        must_have_findings=[
+            (1, "signature", "ok", "ok"),
+            (2, "body", "ok", "ok"),
+            (2, "start", "ok", "ok"),
+            (2, "publication", "incomplete", "publisher_not_trusted"),
+            (2, "authority", "ok", "ok"),
+            (2, "authority", "incomplete", "unauthenticated_definition"),
+            (3, "epoch", "ok", "ok"),
+            (3, "membership", "ok", "ok"),
+        ],
+    )
+    assert rep_z.get("definitions") == [
+        {"kind": acme_ext_kind, "r5eEndorsed": False, "r5eEndorsementRef": None, "schemaRef": acme_def_ref_z}
+    ]
+
+    # 84. extension-two-reader-r5e-endorsed (Same sealed extension WITH separate cryptographic R5E endorsement evidence)
     bb_e, dep_acme_e, acme_def_ref_e, r5e_end_ref = build_acme_two_reader_bundle(include_r5e_endorsement=True)
     assert r5e_end_ref is not None
     rep_e = register(
         "extension-two-reader-r5e-endorsed",
         "positive",
-        "Two-reader acceptance with separate cryptographic R5E endorsement evidence (r5eEndorsers pin): Reader A establishes authority (exit 0) and report.definitions reports exact schemaRef with r5eEndorsed=true and r5eEndorsementRef.",
+        "Two-reader acceptance with sealed extension bundle and separate cryptographic R5E endorsement evidence (r5eEndorsers pin): Reader A establishes authority (exit 0), verifies epoch/membership ok, and report.definitions reports exact schemaRef with r5eEndorsed=true and r5eEndorsementRef.",
         bb_e,
         trusted_chain=dep_acme_e,
         trusted_publishers=[f"{pub.keyid}=r5e.io", f"{acme_pub.keyid}=acme.example.com"],
         r5e_endorsers=[r5e_endorser.keyid],
         expect_failed=0,
         expect_incomplete=0,
-        must_have_findings=[(1, "signature", "ok", "ok"), (2, "authority", "ok", "ok")],
+        must_have_findings=[
+            (1, "signature", "ok", "ok"),
+            (2, "authority", "ok", "ok"),
+            (3, "epoch", "ok", "ok"),
+            (3, "membership", "ok", "ok"),
+        ],
     )
     assert rep_e.get("definitions") == [
         {"kind": acme_ext_kind, "r5eEndorsed": True, "r5eEndorsementRef": r5e_end_ref, "schemaRef": acme_def_ref_e}
     ]
 
-    # 84. extension-cannot-redefine-core-or-provenance (Even a trusted publisher cannot redefine provenance.r5e.io/v2/ToolCall!)
+    # 85. extension-cannot-redefine-core-or-provenance (Even a trusted publisher cannot redefine provenance.r5e.io/v2/ToolCall!)
     tampered_tc_def = json.loads(json.dumps(base_defs[base_idx["provenance.r5e.io/v2/ToolCall"]]))
     tampered_tc_def["description"] = "Tampered ToolCall definition attempting to weaken provenance.r5e.io/v2/ToolCall"
     tampered_tc_def["schema"]["required"] = [f for f in tampered_tc_def["schema"]["required"] if f != "tool"]

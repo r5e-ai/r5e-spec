@@ -5,7 +5,140 @@
     "commit": "20b256949ea8f21a11375619b1825027ca0668bd",
     "upstreamPath": "testvectors_v1/mldsa_87_verify_test.json",
     "upstreamSha256": "54adffe10f6dad7941ffd97f77ad4e5c85cb3a54d44cf5ce1c95cb1757b9ba14",
-    "selection": "Verbatim curated subset (42 tests across 14 testGroups: 14 valid, 28 invalid) spanning all 13 Wycheproof ML-DSA-87 flags and every upstream edge-case family (infinity norm violations, hint encoding/limits, sample_in_ball, decompose, zero public key, missing reduction, context/length boundaries); unmodified upstream hex values."
+    "upstreamTestCount": 241,
+    "upstreamGroupCount": 26,
+    "selectedTestCount": 42,
+    "selectedGroupCount": 14,
+    "coveredFlags": [
+      "BoundaryCondition",
+      "IncorrectPublicKeyLength",
+      "IncorrectSignatureLength",
+      "InfinityNormViolation",
+      "InvalidContext",
+      "InvalidHintsEncoding",
+      "InvalidPrivateKey",
+      "InvalidSignature",
+      "ManySteps",
+      "MissingReduction",
+      "ModifiedSignature",
+      "ValidSignature",
+      "ZeroPublicKey"
+    ],
+    "selection": "Deterministic verbatim subset (42 of 241 upstream tests across 14 of 26 upstream testGroups: 14 valid, 28 invalid) keeping the repository artifact compact while achieving 100% coverage of all 13 Wycheproof ML-DSA-87 flags and every upstream verification failure and boundary family. Redundant publicKeyDer fields are omitted; raw publicKey hex and every selected test object are preserved byte-for-byte verbatim from upstream. Omitted upstream groups (4, 6-11, 16-17, 21-23) and non-selected entries in groups 0, 13, 18, 20, and 24 are repetitive same-flag / same-family variants (extra ManySteps/InvalidPrivateKey valid vectors, extra per-coefficient infinity-norm/decompose/ctxlen/use_hint repetitions, and duplicate pk/sig length mutations already covered by tcId 16-22 and 62-63).",
+    "selectionCriteria": [
+      {
+        "upstreamGroupIndex": 0,
+        "source": "github/gendx",
+        "selected": 16,
+        "upstreamTotal": 61,
+        "tcIds": [1, 3, 5, 6, 7, 8, 9, 16, 17, 18, 19, 20, 21, 22, 52, 53],
+        "rationale": "Baseline valid/context vectors (1, 3), InvalidContext (5), InvalidHintsEncoding (6-9), IncorrectSignatureLength/ModifiedSignature (16-22), and ManySteps sample_in_ball boundary (52-53)."
+      },
+      {
+        "upstreamGroupIndex": 1,
+        "source": "github/gendx",
+        "selected": 1,
+        "upstreamTotal": 1,
+        "tcIds": [62],
+        "rationale": "All entries: short public key (2591 bytes, IncorrectPublicKeyLength)."
+      },
+      {
+        "upstreamGroupIndex": 2,
+        "source": "github/gendx",
+        "selected": 1,
+        "upstreamTotal": 1,
+        "tcIds": [63],
+        "rationale": "All entries: long public key (2593 bytes, IncorrectPublicKeyLength)."
+      },
+      {
+        "upstreamGroupIndex": 3,
+        "source": "github/gendx",
+        "selected": 1,
+        "upstreamTotal": 1,
+        "tcIds": [64],
+        "rationale": "All entries: InvalidPrivateKey with ValidSignature."
+      },
+      {
+        "upstreamGroupIndex": 5,
+        "source": "github/gendx",
+        "selected": 1,
+        "upstreamTotal": 1,
+        "tcIds": [66],
+        "rationale": "All entries: ZeroPublicKey (t1 == 0) with ValidSignature."
+      },
+      {
+        "upstreamGroupIndex": 12,
+        "source": "github/cpu/mldsa-edge-cases",
+        "selected": 1,
+        "upstreamTotal": 1,
+        "tcIds": [76],
+        "rationale": "All entries: power_2_round boundary condition (ValidSignature, BoundaryCondition)."
+      },
+      {
+        "upstreamGroupIndex": 13,
+        "source": "github/sophieschmieg/infinitynorm",
+        "selected": 4,
+        "upstreamTotal": 72,
+        "tcIds": [77, 78, 151, 152],
+        "rationale": "Positive and negative InfinityNormViolation (77, 78) plus both BoundaryCondition infinity-norm edge violations (151, 152)."
+      },
+      {
+        "upstreamGroupIndex": 14,
+        "source": "github/FiloSottile/strcmp",
+        "selected": 1,
+        "upstreamTotal": 1,
+        "tcIds": [147],
+        "rationale": "All entries: NUL-prefix challenge hash catching C-string strcmp verification bugs."
+      },
+      {
+        "upstreamGroupIndex": 15,
+        "source": "github/FiloSottile/samplentt",
+        "selected": 1,
+        "upstreamTotal": 1,
+        "tcIds": [148],
+        "rationale": "All entries: sampleNTT zero-coefficient BoundaryCondition."
+      },
+      {
+        "upstreamGroupIndex": 18,
+        "source": "github/FiloSottile/decompose",
+        "selected": 2,
+        "upstreamTotal": 8,
+        "tcIds": [153, 154],
+        "rationale": "First two decompose mod 2*gamma2 BoundaryCondition verification vectors."
+      },
+      {
+        "upstreamGroupIndex": 19,
+        "source": "github/FiloSottile/hintlimits",
+        "selected": 6,
+        "upstreamTotal": 6,
+        "tcIds": [161, 162, 163, 164, 165, 173],
+        "rationale": "All entries: maximum omega hints, zero-hint polynomial, and canonical/overflow InvalidHintsEncoding boundaries."
+      },
+      {
+        "upstreamGroupIndex": 20,
+        "source": "github/FiloSottile/ctxlen",
+        "selected": 2,
+        "upstreamTotal": 4,
+        "tcIds": [166, 167],
+        "rationale": "First two 256-byte context-length overflow (mod 256 and clamped 0xFF) InvalidContext vectors."
+      },
+      {
+        "upstreamGroupIndex": 24,
+        "source": "github/gendx",
+        "selected": 3,
+        "upstreamTotal": 66,
+        "tcIds": [174, 175, 176],
+        "rationale": "First valid (174) and first two invalid (175, 176) ZeroPublicKey use_hint BoundaryCondition / InvalidSignature vectors."
+      },
+      {
+        "upstreamGroupIndex": 25,
+        "source": "github.com/programsurf/mldsa-reduction-omission",
+        "selected": 2,
+        "upstreamTotal": 2,
+        "tcIds": [240, 241],
+        "rationale": "All entries: valid signature and forgery catching MissingReduction in verification NTT path."
+      }
+    ]
   },
   "algorithm": "ML-DSA-87",
   "schema": "mldsa_verify_schema.json",
