@@ -1,5 +1,5 @@
 {
-  "description": "Attacker carries a forged RootsChanged definition dropping matchesSigner/derives on signer so an unprivileged key claims recovery signer without recovery key signing: code-level signer bindings and definition authentication fail closed (body_does_not_match_definition, invalid_start_record, no_standing).",
+  "description": "Attacker carries a forged RootsChanged definition dropping matchesSigner/derives on signer so an unprivileged key claims recovery signer without recovery key signing: Core/Provenance digest pin and code-level bindings fail closed (core_definition_mismatch, invalid_start_record, no_standing).",
   "minStartSeq": null,
   "name": "forged-core-def-recovery-roots-changed",
   "trustedChain": "evidence:sha384:dfa7792726f4660436f664cbf87750f6f004b24f4f0d875303079899008748a2bc4e5694c6d538c8bbb196997e2d2bd8",

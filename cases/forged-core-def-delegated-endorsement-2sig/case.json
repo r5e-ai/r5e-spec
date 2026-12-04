@@ -1,5 +1,5 @@
 {
-  "description": "Forged bundle-supplied Endorsement definition raising signatures to 2 for a delegated Endorsement (with parent) fails closed via code-level signature-count binding (signature_count_differs_from_definition) and grants zero standing to downstream ToolCall.",
+  "description": "Forged bundle-supplied Endorsement definition raising signatures to 2 for a delegated Endorsement (with parent) fails closed via Core/Provenance digest pin (core_definition_mismatch on body & authority) and grants zero standing to downstream ToolCall.",
   "minStartSeq": null,
   "name": "forged-core-def-delegated-endorsement-2sig",
   "trustedChain": "evidence:sha384:1ec63cf64b2c621dab8fe80c0e43fb58e3e7d5dae8f5a97c0763aeb2a2aff56522b66d0f8c926e5fb22bbb660113b246",

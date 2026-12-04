@@ -1,4 +1,12 @@
 {
+  "definitions": [
+    {
+      "kind": "example.com/v1/AuditLink",
+      "r5eEndorsed": false,
+      "r5eEndorsementRef": null,
+      "schemaRef": "bytes:sha384:bf2cb7d8f0fa0ff8ca28536bc90d5035f16d504bf99f3dabec6e358185c7a87b0d588a2d9c40f5c953d0b9c50863cd9a"
+    }
+  ],
   "findings": [
     {
       "about": null,

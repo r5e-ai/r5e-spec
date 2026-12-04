@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verify canonical hash integrity of the 28 Amendment A12 (r5e.suite/cnsa2-v1) base
-definitions, 5 hash-neutral wire schemas, 80 active cnsa2-v1 conformance vectors,
+definitions, 5 hash-neutral wire schemas, 84 active cnsa2-v1 conformance vectors,
 30 verbatim upstream NIST ACVP ML-DSA-87 sigVer vectors, 42 verbatim upstream C2SP
 Wycheproof ML-DSA-87 verify vectors, archived pre-A12 legacy cases, and untouched
 historical r5e-api Block 0 artifacts."""
@@ -40,7 +40,7 @@ EXPECTED_PUBLISHER_KEY_ID = (
     "key:es256:sha256:2685eeac8d06dd75811f6b14fb45bde55c657957e3adface2ff8b0379c31cc33"
 )
 
-EXPECTED_ACTIVE_CASES = 80
+EXPECTED_ACTIVE_CASES = 84
 EXPECTED_LEGACY_CASES = 162
 EXPECTED_ACVP_TESTS = 30
 EXPECTED_WYCHEPROOF_TESTS = 42
@@ -112,8 +112,10 @@ class SpecIntegrityTests(unittest.TestCase):
         self.assertIn("insufficient_pq_root_quorum", text)
         self.assertIn("missing_suite_revision", text)
         self.assertIn("unsupported_suite_revision", text)
+        self.assertIn("core_definition_mismatch", text)
         self.assertIn("unauthenticated_definition", text)
         self.assertIn("pinned_root_not_in_chain", text)
+        self.assertIn("r5eEndorsed", text)
 
     def test_all_28_definitions_hash_neutral_canonical_and_match_sha384_index(self) -> None:
         index_map = parse_strict_json((DEFINITIONS_DIR / "index.json").read_bytes())
@@ -206,7 +208,7 @@ class SpecIntegrityTests(unittest.TestCase):
                 alg_schema = sc["allOf"][0]["properties"]["keys"]["items"]["properties"]["algorithm"]
                 self.assertEqual(alg_schema, {"pattern": "^[a-z0-9-]+$", "type": "string"})
 
-    def test_80_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
+    def test_84_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
         case_dirs = sorted(p for p in CASES_DIR.iterdir() if p.is_dir())
         self.assertEqual(len(case_dirs), EXPECTED_ACTIVE_CASES)
 
@@ -273,6 +275,28 @@ class SpecIntegrityTests(unittest.TestCase):
         sig_z = base64.b64decode(sig_entry["sig"])
         self.assertFalse(gen.mldsa87_verify(pk_z, pae, sig_z))
         self.assertTrue(gen.mldsa87_verify_lax_no_z_bound(pk_z, pae, sig_z))
+
+        # Explicitly verify two-reader acceptance: Reader A and Reader B evaluate the EXACT same bundle bytes
+        b_trusted = (CASES_DIR / "extension-two-reader-trusted-publisher" / "bundle.json").read_bytes()
+        b_untrusted = (CASES_DIR / "extension-two-reader-untrusted-publisher" / "bundle.json").read_bytes()
+        self.assertEqual(b_trusted, b_untrusted)
+        # Verify Reader B on the R5E-endorsed bundle STILL sees r5eEndorsed=True while authority stays unestablished
+        end_bundle = parse_strict_json((CASES_DIR / "extension-two-reader-r5e-endorsed" / "bundle.json").read_bytes())
+        end_meta = parse_strict_json((CASES_DIR / "extension-two-reader-r5e-endorsed" / "case.json").read_bytes())
+        reader_b_end_meta = dict(end_meta)
+        reader_b_end_meta["trustedPublishers"] = [p for p in end_meta["trustedPublishers"] if not p.endswith("=acme.example.com")]
+        rep_b_end = gen.verify_cnsa2_bundle(end_bundle, reader_b_end_meta, base_idx, base_defs)
+        self.assertEqual(rep_b_end["summary"]["failed"], 0)
+        self.assertGreater(rep_b_end["summary"]["incomplete"], 0)
+        self.assertTrue(
+            any(
+                f["check"] == "authority" and f["result"] == "incomplete" and f["code"] == "unauthenticated_definition"
+                for f in rep_b_end["findings"]
+            )
+        )
+        self.assertEqual(len(rep_b_end["definitions"]), 1)
+        self.assertTrue(rep_b_end["definitions"][0]["r5eEndorsed"])
+        self.assertIsNotNone(rep_b_end["definitions"][0]["r5eEndorsementRef"])
 
     def test_30_upstream_nist_acvp_mldsa87_sigver_vectors(self) -> None:
         acvp_path = VECTORS_DIR / "nist-acvp-ml-dsa-87-sigver.json"

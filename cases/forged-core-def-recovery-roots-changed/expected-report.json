@@ -145,9 +145,9 @@
       "subject": "evidence:sha384:45174c2cc61764255efc3d9e13929b3bdc425e4ff8acc61236d1356164e6ebd28c6f9b6554dffb4666007339ab1cce6f"
     },
     {
-      "about": null,
+      "about": "bytes:sha384:08fcd25bc12726db4dfeb88e5ae080cf17a5802e31afce4e9ef641fbf994896ccc8d8c6586329563fbfde16473cac2af",
       "check": "body",
-      "code": "body_does_not_match_definition",
+      "code": "core_definition_mismatch",
       "layer": 2,
       "result": "failed",
       "subject": "evidence:sha384:6f7653c1bcc2b24b425e3baa51d6b51d5b677cc2e5ac6db5b548b556a6039b930778dbf979a36cadfb3f1722af2f2291"

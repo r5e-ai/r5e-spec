@@ -1,4 +1,12 @@
 {
+  "definitions": [
+    {
+      "kind": "example.com/v1/CustomRefRecord",
+      "r5eEndorsed": false,
+      "r5eEndorsementRef": null,
+      "schemaRef": "bytes:sha384:c5a4d1df135506baff4134bdd84b1c81ef7e0ad4775ef1622c096697e4176d6d7b85bf4362fcea2a6cfc02840d395c52"
+    }
+  ],
   "findings": [
     {
       "about": null,

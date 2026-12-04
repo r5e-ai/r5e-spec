@@ -57,9 +57,9 @@
       "subject": "evidence:sha384:c56c9f25b2bdc5b08ef97591c192e454237c16b182534b1445b5f3c874872d21b63f86d6e085aa1e65ce749e587ce5a5"
     },
     {
-      "about": null,
+      "about": "bytes:sha384:b9f2df78fb4ec222c93a9815674cb044194be30d0c32bec7906e3c64ab4f829f08f1dc9ee5553dce41ed1ddc09cc1eb2",
       "check": "body",
-      "code": "signature_count_differs_from_definition",
+      "code": "core_definition_mismatch",
       "layer": 2,
       "result": "failed",
       "subject": "evidence:sha384:2b99e4e5ef58aaccaa53bfeb2a5762e42678e432d3c91aa172a1b0a7e9b8bbb193ca42eba3ebe3ec5960627b9cbf8d8e"

@@ -1526,6 +1526,7 @@ def verify_cnsa2_bundle(
 
     trusted_profiles = set(case_meta.get("trustedProfiles") or [])
     trusted_publishers_raw = list(case_meta.get("trustedPublishers") or [])
+    r5e_endorsers = set(case_meta.get("r5eEndorsers") or [])
     trusted_roots = case_meta.get("trustedRoots")
     trusted_chain = case_meta.get("trustedChain")
     min_start_seq = case_meta.get("minStartSeq")
@@ -1534,6 +1535,9 @@ def verify_cnsa2_bundle(
             raise ValueError("Ruling 2: trustedRoots requires trustedChain under r5e.suite/cnsa2-v1")
         if len(trusted_roots) == 0:
             raise ValueError("Ruling 2: trustedRoots must be non-empty when provided under r5e.suite/cnsa2-v1")
+
+    def is_core_or_provenance(kind_path: str) -> bool:
+        return kind_path.startswith("core.r5e.io/") or kind_path.startswith("provenance.r5e.io/")
 
     def publisher_believed(pub_kid: str, kind_path: str) -> bool:
         group = kind_path.split("/", 1)[0]
@@ -1683,6 +1687,7 @@ def verify_cnsa2_bundle(
             "any_sig_incomplete": any(v == "incomplete" for v in sig_results.values()),
             "suite_res": suite_res,
             "body_res": None,
+            "core_def_mismatch": False,
             "pub_res": None,
             "def_authenticated": False,
             "start_res": None,
@@ -1693,7 +1698,7 @@ def verify_cnsa2_bundle(
             "membership_seals": set(),
         }
 
-    # Layer 2: body check (resolve from base_defs or blobs[]; enforce Core 11 code-level signer bindings)
+    # Layer 2: body check (Core & Provenance pinned to frozen base digest; extensions from blobs[]; Core 11 signer bindings)
     for rref, rec in opened.items():
         p = rec["payload"]
         kp = rec["kind_path"]
@@ -1711,15 +1716,25 @@ def verify_cnsa2_bundle(
             rec["body_res"] = "failed"
             continue
         sref = p["schemaRef"]
-        doc = base_defs.get(sref)
-        if doc is None and sref in valid_blobs:
-            try:
-                raw_doc = valid_blobs[sref]
-                cand = json.loads(raw_doc.decode("utf-8"))
-                if encode_canonical_json(cand) == raw_doc and cand.get("format") == "r5e.kind-definition/v1":
-                    doc = cand
-            except Exception:
-                doc = None
+        # Core & Provenance (core.r5e.io/* & provenance.r5e.io/*) MUST match frozen base definition digest.
+        if is_core_or_provenance(kp):
+            expected_base_ref = base_idx.get(kp)
+            if expected_base_ref is None or sref != expected_base_ref:
+                add(2, rref, "body", "failed", "core_definition_mismatch", sref)
+                rec["body_res"] = "failed"
+                rec["core_def_mismatch"] = True
+                continue
+            doc = base_defs.get(sref)
+        else:
+            doc = base_defs.get(sref)
+            if doc is None and sref in valid_blobs:
+                try:
+                    raw_doc = valid_blobs[sref]
+                    cand = json.loads(raw_doc.decode("utf-8"))
+                    if encode_canonical_json(cand) == raw_doc and cand.get("format") == "r5e.kind-definition/v1":
+                        doc = cand
+                except Exception:
+                    doc = None
         if doc is None:
             add(2, rref, "body", "incomplete", "definition_not_available", sref)
             rec["body_res"] = "incomplete"
@@ -1742,7 +1757,7 @@ def verify_cnsa2_bundle(
             add(2, rref, "body", "failed", "signature_count_differs_from_definition", None)
             rec["body_res"] = "failed"
             continue
-        # Independent code-level signature-count check for Core 11 kinds (cannot be weakened by forged def)
+        # Belt-and-suspenders code-level signer count & binding check for Core 11 kinds
         core_err_early = _check_core_signer_bindings(kp, p, rec["signers"])
         if core_err_early == "signature_count_differs_from_definition":
             add(2, rref, "body", "failed", "signature_count_differs_from_definition", None)
@@ -1752,7 +1767,6 @@ def verify_cnsa2_bundle(
             add(2, rref, "body", "failed", "body_does_not_match_definition", None)
             rec["body_res"] = "failed"
             continue
-        # Independent code-level signer-position & key-derivation check for Core 11 kinds
         if core_err_early is not None:
             add(2, rref, "body", "failed", core_err_early, None)
             rec["body_res"] = "failed"
@@ -1766,18 +1780,26 @@ def verify_cnsa2_bundle(
         rec["body_res"] = "ok"
 
     # Collect verified publication statements from DefinitionPublished
+    # Ignore any entry trying to redefine core.r5e.io/* or provenance.r5e.io/* away from frozen base_idx.
     pub_statements: list[tuple[str, str, str, str]] = []  # (pub_ref, issuer, kind, def_ref)
     for rref, rec in opened.items():
         if rec["kind_path"] == "provenance.r5e.io/v2/DefinitionPublished" and rec["all_sigs_ok"] and rec["body_res"] == "ok":
             for item in rec["payload"]["body"]["definitions"]:
-                pub_statements.append((rref, rec["payload"]["issuer"], item["kind"], item["definition"]))
+                ik = item["kind"]
+                idref = item["definition"]
+                if is_core_or_provenance(ik) and idref != base_idx.get(ik):
+                    continue
+                pub_statements.append((rref, rec["payload"]["issuer"], ik, idref))
 
     def set_pub(rref_p: str, rec_p: dict[str, Any], res_p: str, code_p: str, about_p: str | None) -> None:
         add(2, rref_p, "publication", res_p, code_p, about_p)
         rec_p["pub_res"] = res_p
-        rec_p["def_authenticated"] = (res_p == "ok") or (
-            rec_p["payload"].get("schemaRef") == base_idx.get(rec_p["kind_path"])
-        )
+        kp_p = rec_p["kind_path"]
+        sref_p = rec_p["payload"].get("schemaRef")
+        if is_core_or_provenance(kp_p):
+            rec_p["def_authenticated"] = (sref_p == base_idx.get(kp_p)) and not rec_p["core_def_mismatch"]
+        else:
+            rec_p["def_authenticated"] = res_p == "ok"
 
     for rref, rec in opened.items():
         p = rec["payload"]
@@ -1820,7 +1842,10 @@ def verify_cnsa2_bundle(
         if kp == "provenance.r5e.io/v2/DefinitionPublished":
             issuer = p["issuer"]
             defs_in_pub = p["body"].get("definitions", []) if isinstance(p.get("body"), dict) else []
-            if not defs_in_pub or not all(publisher_believed(issuer, d["kind"]) for d in defs_in_pub if isinstance(d, dict) and "kind" in d):
+            if issuer not in r5e_endorsers and (
+                not defs_in_pub
+                or not all(publisher_believed(issuer, d["kind"]) for d in defs_in_pub if isinstance(d, dict) and "kind" in d)
+            ):
                 set_pub(rref, rec, "incomplete", "publisher_not_trusted", rref)
                 continue
 
@@ -1874,7 +1899,9 @@ def verify_cnsa2_bundle(
         else:
             add(2, rref, "profile_bounds", "ok", "ok", pref)
         if not use_root_authority:
-            if (
+            if rec["core_def_mismatch"]:
+                add(2, rref, "authority", "failed", "core_definition_mismatch", p["schemaRef"])
+            elif (
                 rec["body_res"] == "ok"
                 and rec["all_sigs_ok"]
                 and not rec["def_authenticated"]
@@ -2634,6 +2661,9 @@ def verify_cnsa2_bundle(
             if start_incomplete_for_authority:
                 add(2, rref, "authority", "incomplete", "chain_not_carried", trusted_chain)
                 continue
+            if rec["core_def_mismatch"]:
+                add(2, rref, "authority", "failed", "core_definition_mismatch", rec["payload"]["schemaRef"])
+                continue
             if rec["body_res"] == "ok" and rec["all_sigs_ok"] and not rec["def_authenticated"]:
                 add(
                     2,
@@ -2772,6 +2802,34 @@ def verify_cnsa2_bundle(
             "headSeq": head_seq,
             "stream": cs["payload"]["stream"],
         }
+    # Top-level definitions visibility for opened non-base extension records (omitted when empty)
+    ext_def_pairs: set[tuple[str, str]] = set()
+    for rec in opened.values():
+        kp = rec["kind_path"]
+        sref = rec["payload"].get("schemaRef")
+        if kp is not None and not is_core_or_provenance(kp) and type(sref) is str:
+            ext_def_pairs.add((kp, sref))
+    if ext_def_pairs:
+        defs_report = []
+        for kp, sref in sorted(ext_def_pairs, key=lambda pair: (pair[0].encode("utf-8"), pair[1].encode("utf-8"))):
+            r5e_matches = sorted(
+                (
+                    pub_ref
+                    for pub_ref, pub_issuer, k, dref in pub_statements
+                    if pub_issuer in r5e_endorsers and k == kp and dref == sref
+                ),
+                key=lambda s: s.encode("utf-8"),
+            )
+            defs_report.append(
+                {
+                    "kind": kp,
+                    "r5eEndorsed": bool(r5e_matches),
+                    "r5eEndorsementRef": r5e_matches[0] if r5e_matches else None,
+                    "schemaRef": sref,
+                }
+            )
+        report["definitions"] = defs_report
+
     return report
 
 
@@ -3171,12 +3229,13 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         trusted_chain: str | None = None,
         trusted_roots: list[str] | None = None,
         trusted_publishers: list[str] | None = None,
+        r5e_endorsers: list[str] | None = None,
         expect_failed: int | None = None,
         expect_incomplete: int | None = None,
         must_have_findings: list[tuple[int, str, str, str]] | None = None,
-    ) -> None:
+    ) -> dict[str, Any]:
         bundle = bb.build()
-        case_meta = {
+        case_meta: dict[str, Any] = {
             "description": desc,
             "minStartSeq": None,
             "name": name,
@@ -3185,6 +3244,8 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
             "trustedPublishers": trusted_publishers if trusted_publishers is not None else [pub.keyid],
             "trustedRoots": trusted_roots,
         }
+        if r5e_endorsers is not None:
+            case_meta["r5eEndorsers"] = r5e_endorsers
         rep = verify_cnsa2_bundle(bundle, case_meta, base_idx, base_defs)
         if expect_failed is not None:
             assert rep["summary"]["failed"] == expect_failed, f"{name}: failed={rep['summary']['failed']} != {expect_failed}\n{[f for f in rep['findings'] if f['result']!='ok']}"
@@ -3196,6 +3257,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
                 for f in rep["findings"]
             ), f"{name}: missing expected finding ({layer}, {check}, {res}, {code}); got {[f for f in rep['findings'] if f['result']!='ok']}"
         cases.append((name, category, case_meta, bundle, rep))
+        return rep
 
     def std_work_profile(bb: BundleBuilder, issuers: list[Any], sealers: list[Any] | None = None) -> str:
         return bb.make_profile(
@@ -3555,7 +3617,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     bb = BundleBuilder(base_idx)
     uncarried_cs_def = bytes_ref_sha384(b"uncarried-custom-chainstarted-def-without-suite")
     _, _, dep_ref, _ = _setup_genesis(bb, pub, boot, [r_pqc], 1, r_pqc, include_suite=False, cs_schema_override=uncarried_cs_def, add_pub=False)
-    register("missing-suite-revision", "negative", "ChainStarted with missing suite field and uncarried definition (empty cache): fails deterministically at Layer 1 with missing_suite_revision (no silent fallback).", bb, trusted_chain=dep_ref, expect_incomplete=None, must_have_findings=[(1, "suite", "failed", "missing_suite_revision"), (2, "body", "incomplete", "definition_not_available"), (2, "start", "failed", "invalid_start_record")])
+    register("missing-suite-revision", "negative", "ChainStarted with missing suite field and uncarried non-base schemaRef: fails closed at Layer 1 suite (missing_suite_revision), Layer 2 body (core_definition_mismatch), and Layer 2 start (invalid_start_record).", bb, trusted_chain=dep_ref, expect_incomplete=None, must_have_findings=[(1, "suite", "failed", "missing_suite_revision"), (2, "body", "failed", "core_definition_mismatch"), (2, "start", "failed", "invalid_start_record")])
 
     # 27. missing-suite-revision-base-def (stripped suite under base ChainStarted definition)
     bb = BundleBuilder(base_idx)
@@ -3985,7 +4047,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     custom_rc_def["schema"]["required"] = [f for f in custom_rc_def["schema"]["required"] if f != "replaces"]
     bb = BundleBuilder(base_idx)
     custom_rc_def_ref = bb.add_json_blob(custom_rc_def)
-    _, _, dep_ref, start_prof = _setup_genesis(
+    _, _, dep_ref, _ = _setup_genesis(
         bb,
         pub,
         boot,
@@ -3994,7 +4056,17 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         r_pqc,
         custodians=[("urn:r5e:person:alice", cust1)],
         extra_start_issuers=[r_pqc],
-        extra_defs={"provenance.r5e.io/v2/RootsChanged": custom_rc_def_ref},
+    )
+    rc_custom_prof = bb.make_profile(
+        [
+            {
+                "actorPrefixes": ["urn:r5e:node:", "urn:r5e:gateway:"],
+                "issuerKeys": sorted([boot.keyid, r_pqc.keyid]),
+                "sealerKeys": [],
+                "streamPrefix": "urn:r5e:stream:vectors:",
+            }
+        ],
+        schema_overrides={"provenance.r5e.io/v2/RootsChanged": custom_rc_def_ref},
     )
     rc_missing_ref, _ = bb.add_record(
         "RootsChanged",
@@ -4011,7 +4083,7 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         3,
         dep_ref,
         "2026-12-03T10:30:00Z",
-        start_prof,
+        rc_custom_prof,
         actor="urn:r5e:node:vectors",
         schema_ref_override=custom_rc_def_ref,
     )
@@ -4035,13 +4107,13 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     register(
         "start-custom-def-roots-changed-missing-replaces",
         "negative",
-        "Crafted bundle carrying a trusted published custom RootsChanged definition that drops 'replaces' from required + RootsChanged missing 'replaces' + off-stream RootChangeApproval must exercise start shape guards and fail gracefully (invalid_start_record, approval_not_for_quorum_change) with zero panic.",
+        "Crafted bundle carrying a custom RootsChanged definition that drops 'replaces' from required + RootsChanged missing 'replaces' + off-stream RootChangeApproval must fail closed (core_definition_mismatch, invalid_start_record, approval_not_for_quorum_change) with zero panic.",
         bb,
         trusted_chain=dep_ref,
-        expect_failed=2,
+        expect_failed=4,
         expect_incomplete=0,
         must_have_findings=[
-            (2, "body", "ok", "ok"),
+            (2, "body", "failed", "core_definition_mismatch"),
             (2, "start", "failed", "invalid_start_record"),
             (2, "start", "failed", "approval_not_for_quorum_change"),
         ],
@@ -4238,13 +4310,13 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     register(
         "forged-core-def-recovery-roots-changed",
         "negative",
-        "Attacker carries a forged RootsChanged definition dropping matchesSigner/derives on signer so an unprivileged key claims recovery signer without recovery key signing: code-level signer bindings and definition authentication fail closed (body_does_not_match_definition, invalid_start_record, no_standing).",
+        "Attacker carries a forged RootsChanged definition dropping matchesSigner/derives on signer so an unprivileged key claims recovery signer without recovery key signing: Core/Provenance digest pin and code-level bindings fail closed (core_definition_mismatch, invalid_start_record, no_standing).",
         bb,
         trusted_chain=dep_ref,
         expect_failed=5,
         expect_incomplete=0,
         must_have_findings=[
-            (2, "body", "failed", "body_does_not_match_definition"),
+            (2, "body", "failed", "core_definition_mismatch"),
             (2, "start", "failed", "invalid_start_record"),
             (2, "authority", "failed", "no_standing"),
         ],
@@ -4306,13 +4378,14 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     register(
         "forged-core-def-delegated-endorsement-2sig",
         "negative",
-        "Forged bundle-supplied Endorsement definition raising signatures to 2 for a delegated Endorsement (with parent) fails closed via code-level signature-count binding (signature_count_differs_from_definition) and grants zero standing to downstream ToolCall.",
+        "Forged bundle-supplied Endorsement definition raising signatures to 2 for a delegated Endorsement (with parent) fails closed via Core/Provenance digest pin (core_definition_mismatch on body & authority) and grants zero standing to downstream ToolCall.",
         bb,
         trusted_chain=dep_ref,
         expect_failed=4,
         expect_incomplete=0,
         must_have_findings=[
-            (2, "body", "failed", "signature_count_differs_from_definition"),
+            (2, "body", "failed", "core_definition_mismatch"),
+            (2, "authority", "failed", "core_definition_mismatch"),
             (2, "authority", "failed", "no_standing"),
         ],
     )
@@ -4375,13 +4448,13 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     register(
         "forged-core-def-deployment-no-claimedby-sig",
         "negative",
-        "Forged bundle-supplied Deployment definition dropping claimedBy co-signature (signatures: 1) fails closed via code-level signature-count binding (signature_count_differs_from_definition and invalid_start_record).",
+        "Forged bundle-supplied Deployment definition dropping claimedBy co-signature (signatures: 1) fails closed via Core/Provenance digest pin (core_definition_mismatch and invalid_start_record).",
         bb,
         trusted_chain=dep_forged_ref,
         expect_failed=3,
         expect_incomplete=0,
         must_have_findings=[
-            (2, "body", "failed", "signature_count_differs_from_definition"),
+            (2, "body", "failed", "core_definition_mismatch"),
             (2, "start", "failed", "invalid_start_record"),
         ],
     )
@@ -4424,14 +4497,15 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
     register(
         "forged-core-def-tampered-schema-ref",
         "negative",
-        "EpochSeal referencing an unauthenticated tampered bundle-supplied EpochSeal schemaRef fails publication (definition_differs_from_published) and fails authority (unauthenticated_definition).",
+        "EpochSeal referencing a tampered bundle-supplied EpochSeal schemaRef fails closed via Core/Provenance digest pin (core_definition_mismatch on body & authority, definition_differs_from_published on publication).",
         bb,
         trusted_chain=dep_ref,
-        expect_failed=2,
+        expect_failed=3,
         expect_incomplete=0,
         must_have_findings=[
+            (2, "body", "failed", "core_definition_mismatch"),
             (2, "publication", "failed", "definition_differs_from_published"),
-            (2, "authority", "failed", "unauthenticated_definition"),
+            (2, "authority", "failed", "core_definition_mismatch"),
         ],
     )
 
@@ -4488,6 +4562,244 @@ def _make_all_cases(kp: KeyPool, base_idx: dict[str, str], base_defs: dict[str, 
         must_have_findings=[
             (2, "authority", "incomplete", "unauthenticated_definition"),
             (2, "publication", "incomplete", "publication_not_carried"),
+        ],
+    )
+
+    # =======================================================================
+    # GROUP I: TWO-READER EXTENSION TRUST, R5E ENDORSEMENT & CORE PIN ACCEPTANCE (4 cases)
+    # =======================================================================
+    acme_pub = kp.mldsa("acme-publisher")
+    r5e_endorser = kp.mldsa("r5e-endorser")
+    acme_ext_kind = "acme.example.com/v1/ReleaseAttestation"
+    acme_ext_def = {
+        "conformsTo": [],
+        "description": "Third-party extension kind for two-reader namespace-scoped publisher trust and separate R5E endorsement verification.",
+        "format": "r5e.kind-definition/v1",
+        "kind": acme_ext_kind,
+        "naming": {"mode": "content"},
+        "requiresAuthority": True,
+        "schema": {
+            "additionalProperties": False,
+            "properties": {
+                "artifactDigest": {"pattern": "^[a-z0-9-]+:[0-9a-f]+$", "type": "string"},
+                "releaseTag": {"type": "string"},
+            },
+            "required": ["releaseTag", "artifactDigest"],
+        },
+        "signatures": 1,
+        "substrate": "event",
+    }
+
+    def build_acme_two_reader_bundle(include_r5e_endorsement: bool) -> tuple[BundleBuilder, str, str, str | None]:
+        b_ext = BundleBuilder(base_idx)
+        _, _, dep_r, _ = _setup_genesis(b_ext, pub, boot, [r_pqc, r_hw], 2, r_pqc)
+        ext_ref = b_ext.add_json_blob(acme_ext_def)
+        acme_pub_prof = b_ext.make_profile(
+            [
+                {
+                    "actorPrefixes": ["urn:r5e:publisher:"],
+                    "issuerKeys": sorted([acme_pub.keyid, r5e_endorser.keyid]),
+                    "sealerKeys": [],
+                    "streamPrefix": "urn:r5e:stream:publisher:",
+                }
+            ]
+        )
+        b_ext.add_record(
+            kind="DefinitionPublished",
+            body={"definitions": [{"definition": ext_ref, "kind": acme_ext_kind}]},
+            signers=[acme_pub],
+            stream="urn:r5e:stream:publisher:acme:v1",
+            seq=1,
+            previous=None,
+            captured_at="2026-12-03T10:05:00Z",
+            profile_ref=acme_pub_prof,
+            actor="urn:r5e:publisher:acme",
+        )
+        r5e_end_ref: str | None = None
+        if include_r5e_endorsement:
+            r5e_end_ref, _ = b_ext.add_record(
+                kind="DefinitionPublished",
+                body={"definitions": [{"definition": ext_ref, "kind": acme_ext_kind}]},
+                signers=[r5e_endorser],
+                stream="urn:r5e:stream:publisher:r5e:endorsements",
+                seq=1,
+                previous=None,
+                captured_at="2026-12-03T10:06:00Z",
+                profile_ref=acme_pub_prof,
+                actor="urn:r5e:publisher:r5e",
+            )
+        work_prof = b_ext.make_profile(
+            [
+                {
+                    "actorPrefixes": ["urn:r5e:gateway:", "urn:r5e:node:"],
+                    "issuerKeys": sorted([r_pqc.keyid, gw.keyid]),
+                    "sealerKeys": [],
+                    "streamPrefix": "urn:r5e:stream:vectors:",
+                }
+            ],
+            schema_overrides={acme_ext_kind: ext_ref},
+        )
+        b_ext.add_record(
+            "Endorsement",
+            {
+                "kinds": [acme_ext_kind],
+                "mayEndorse": False,
+                "notAfter": "2026-12-04T00:00:00Z",
+                "notBefore": "2026-12-03T00:00:00Z",
+                "subject": gw.keyid,
+            },
+            [r_pqc, r_hw],
+            "urn:r5e:stream:vectors:auth:acme-gw",
+            1,
+            None,
+            "2026-12-03T11:00:00Z",
+            work_prof,
+        )
+        b_ext.add_record(
+            kind="ReleaseAttestation",
+            api_version="acme.example.com/v1",
+            body={
+                "artifactDigest": "sha384:" + hashlib.sha384(b"acme-release-v1.0.0").hexdigest(),
+                "releaseTag": "v1.0.0",
+            },
+            signers=[gw],
+            stream="urn:r5e:stream:vectors:acme:releases",
+            seq=1,
+            previous=None,
+            captured_at="2026-12-03T12:00:00Z",
+            profile_ref=work_prof,
+            schema_ref_override=ext_ref,
+        )
+        return b_ext, dep_r, ext_ref, r5e_end_ref
+
+    # 81. extension-two-reader-trusted-publisher (Reader A trusts acme_pub for acme.example.com -> exit 0, r5eEndorsed=false)
+    bb_a, dep_acme, acme_def_ref, _ = build_acme_two_reader_bundle(include_r5e_endorsement=False)
+    rep_a = register(
+        "extension-two-reader-trusted-publisher",
+        "positive",
+        "Two-reader acceptance (Reader A): pins trustedChain and trusts Acme publisher scoped to acme.example.com without R5E endorsement -> signature ok, publication ok, authority ok (exit 0), report.definitions shows exact schemaRef and r5eEndorsed=false.",
+        bb_a,
+        trusted_chain=dep_acme,
+        trusted_publishers=[f"{pub.keyid}=r5e.io", f"{acme_pub.keyid}=acme.example.com"],
+        expect_failed=0,
+        expect_incomplete=0,
+        must_have_findings=[(1, "signature", "ok", "ok"), (2, "publication", "ok", "ok"), (2, "authority", "ok", "ok")],
+    )
+    assert rep_a.get("definitions") == [
+        {"kind": acme_ext_kind, "r5eEndorsed": False, "r5eEndorsementRef": None, "schemaRef": acme_def_ref}
+    ]
+
+    # 82. extension-two-reader-untrusted-publisher (Reader B: EXACT SAME BUNDLE, wrong/absent publisher scope -> authority unestablished, r5eEndorsed=false)
+    bb_b, dep_acme_b, acme_def_ref_b, _ = build_acme_two_reader_bundle(include_r5e_endorsement=False)
+    assert encode_canonical_json(bb_a.build()) == encode_canonical_json(bb_b.build())
+    rep_b = register(
+        "extension-two-reader-untrusted-publisher",
+        "incomplete",
+        "Two-reader acceptance (Reader B): exact same signed extension bundle as Reader A, but Acme publisher is scoped only to other.example.com -> signature ok, authority unestablished (incomplete / unauthenticated_definition), report.definitions shows exact schemaRef and r5eEndorsed=false.",
+        bb_b,
+        trusted_chain=dep_acme_b,
+        trusted_publishers=[f"{pub.keyid}=r5e.io", f"{acme_pub.keyid}=other.example.com"],
+        expect_failed=0,
+        expect_incomplete=3,
+        must_have_findings=[
+            (1, "signature", "ok", "ok"),
+            (2, "publication", "incomplete", "publisher_not_trusted"),
+            (2, "authority", "incomplete", "unauthenticated_definition"),
+        ],
+    )
+    assert rep_b.get("definitions") == [
+        {"kind": acme_ext_kind, "r5eEndorsed": False, "r5eEndorsementRef": None, "schemaRef": acme_def_ref_b}
+    ]
+
+    # 83. extension-two-reader-r5e-endorsed (Same extension WITH separate cryptographic R5E endorsement evidence)
+    bb_e, dep_acme_e, acme_def_ref_e, r5e_end_ref = build_acme_two_reader_bundle(include_r5e_endorsement=True)
+    assert r5e_end_ref is not None
+    rep_e = register(
+        "extension-two-reader-r5e-endorsed",
+        "positive",
+        "Two-reader acceptance with separate cryptographic R5E endorsement evidence (r5eEndorsers pin): Reader A establishes authority (exit 0) and report.definitions reports exact schemaRef with r5eEndorsed=true and r5eEndorsementRef.",
+        bb_e,
+        trusted_chain=dep_acme_e,
+        trusted_publishers=[f"{pub.keyid}=r5e.io", f"{acme_pub.keyid}=acme.example.com"],
+        r5e_endorsers=[r5e_endorser.keyid],
+        expect_failed=0,
+        expect_incomplete=0,
+        must_have_findings=[(1, "signature", "ok", "ok"), (2, "authority", "ok", "ok")],
+    )
+    assert rep_e.get("definitions") == [
+        {"kind": acme_ext_kind, "r5eEndorsed": True, "r5eEndorsementRef": r5e_end_ref, "schemaRef": acme_def_ref_e}
+    ]
+
+    # 84. extension-cannot-redefine-core-or-provenance (Even a trusted publisher cannot redefine provenance.r5e.io/v2/ToolCall!)
+    tampered_tc_def = json.loads(json.dumps(base_defs[base_idx["provenance.r5e.io/v2/ToolCall"]]))
+    tampered_tc_def["description"] = "Tampered ToolCall definition attempting to weaken provenance.r5e.io/v2/ToolCall"
+    tampered_tc_def["schema"]["required"] = [f for f in tampered_tc_def["schema"]["required"] if f != "tool"]
+    bb_c = BundleBuilder(base_idx)
+    _, _, dep_c, _ = _setup_genesis(bb_c, pub, boot, [r_pqc, r_hw], 2, r_pqc)
+    tampered_tc_ref = bb_c.add_json_blob(tampered_tc_def)
+    assert tampered_tc_ref != base_idx["provenance.r5e.io/v2/ToolCall"]
+    redef_pub_prof = bb_c.make_profile(
+        [
+            {
+                "actorPrefixes": ["urn:r5e:publisher:"],
+                "issuerKeys": [acme_pub.keyid],
+                "sealerKeys": [],
+                "streamPrefix": "urn:r5e:stream:publisher:",
+            }
+        ]
+    )
+    bb_c.add_record(
+        kind="DefinitionPublished",
+        body={"definitions": [{"definition": tampered_tc_ref, "kind": "provenance.r5e.io/v2/ToolCall"}]},
+        signers=[acme_pub],
+        stream="urn:r5e:stream:publisher:acme:redef",
+        seq=1,
+        previous=None,
+        captured_at="2026-12-03T10:05:00Z",
+        profile_ref=redef_pub_prof,
+        actor="urn:r5e:publisher:acme",
+    )
+    tc_prof = bb_c.make_profile(
+        [
+            {
+                "actorPrefixes": ["urn:r5e:gateway:", "urn:r5e:node:"],
+                "issuerKeys": sorted([r_pqc.keyid, gw.keyid]),
+                "sealerKeys": [],
+                "streamPrefix": "urn:r5e:stream:vectors:",
+            }
+        ],
+        schema_overrides={"provenance.r5e.io/v2/ToolCall": tampered_tc_ref},
+    )
+    bb_c.add_record(
+        "Endorsement",
+        {
+            "kinds": ["provenance.r5e.io/v2/ToolCall"],
+            "mayEndorse": False,
+            "notAfter": "2026-12-04T00:00:00Z",
+            "notBefore": "2026-12-03T00:00:00Z",
+            "subject": gw.keyid,
+        },
+        [r_pqc, r_hw],
+        "urn:r5e:stream:vectors:auth:gw",
+        1,
+        None,
+        "2026-12-03T11:00:00Z",
+        tc_prof,
+    )
+    bb_c.add_tool_call(gw, tc_prof, schema_ref_override=tampered_tc_ref)
+    register(
+        "extension-cannot-redefine-core-or-provenance",
+        "negative",
+        "Even when a publisher is trusted by the reader for provenance.r5e.io, attempting to redefine provenance.r5e.io/v2/ToolCall via DefinitionPublished fails closed on both body and authority with core_definition_mismatch.",
+        bb_c,
+        trusted_chain=dep_c,
+        trusted_publishers=[f"{pub.keyid}=r5e.io", f"{acme_pub.keyid}=provenance.r5e.io,acme.example.com"],
+        expect_failed=3,
+        expect_incomplete=0,
+        must_have_findings=[
+            (2, "body", "failed", "core_definition_mismatch"),
+            (2, "publication", "failed", "definition_differs_from_published"),
+            (2, "authority", "failed", "core_definition_mismatch"),
         ],
     )
 

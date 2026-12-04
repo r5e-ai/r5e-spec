@@ -51,9 +51,9 @@
     {
       "about": "bytes:sha384:1279a3833a9b4309fccaa4cdccaf91304f696c46e28a0f6424be0b8630544460716064329fd79bd45223dec5bb5a4f00",
       "check": "body",
-      "code": "definition_not_available",
+      "code": "core_definition_mismatch",
       "layer": 2,
-      "result": "incomplete",
+      "result": "failed",
       "subject": "evidence:sha384:5de89c1fa84db16bc07e1dbfadfe03ad69cebc8a8540f0be5f91fe1434d939513a9f251468e3efc2b0ac8bd803de3deb"
     },
     {
@@ -347,8 +347,8 @@
   ],
   "format": "r5e.provenance-verify-report/v2",
   "summary": {
-    "failed": 3,
-    "incomplete": 3,
+    "failed": 4,
+    "incomplete": 2,
     "ok": 37
   }
 }

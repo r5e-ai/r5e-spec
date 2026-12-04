@@ -1,5 +1,5 @@
 {
-  "description": "Forged bundle-supplied Deployment definition dropping claimedBy co-signature (signatures: 1) fails closed via code-level signature-count binding (signature_count_differs_from_definition and invalid_start_record).",
+  "description": "Forged bundle-supplied Deployment definition dropping claimedBy co-signature (signatures: 1) fails closed via Core/Provenance digest pin (core_definition_mismatch and invalid_start_record).",
   "minStartSeq": null,
   "name": "forged-core-def-deployment-no-claimedby-sig",
   "trustedChain": "evidence:sha384:2b99e4e5ef58aaccaa53bfeb2a5762e42678e432d3c91aa172a1b0a7e9b8bbb193ca42eba3ebe3ec5960627b9cbf8d8e",

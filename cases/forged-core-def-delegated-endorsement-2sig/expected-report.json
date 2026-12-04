@@ -169,17 +169,17 @@
       "subject": "evidence:sha384:1ec63cf64b2c621dab8fe80c0e43fb58e3e7d5dae8f5a97c0763aeb2a2aff56522b66d0f8c926e5fb22bbb660113b246"
     },
     {
-      "about": null,
+      "about": "bytes:sha384:5fc53749574b07c0fcefd0e44c9b05919a0dea61857d03ec9473ed1bded28e0db754bf653be362b4957e990265951240",
       "check": "authority",
-      "code": "not_covered",
+      "code": "core_definition_mismatch",
       "layer": 2,
       "result": "failed",
       "subject": "evidence:sha384:77b8d3b0cdaebc4ce6d030c4359c0b782ff030ca4dcbeff0ca130eb8f96a04d8a067c8dfe2b0c9070ade5923414c6959"
     },
     {
-      "about": null,
+      "about": "bytes:sha384:5fc53749574b07c0fcefd0e44c9b05919a0dea61857d03ec9473ed1bded28e0db754bf653be362b4957e990265951240",
       "check": "body",
-      "code": "signature_count_differs_from_definition",
+      "code": "core_definition_mismatch",
       "layer": 2,
       "result": "failed",
       "subject": "evidence:sha384:77b8d3b0cdaebc4ce6d030c4359c0b782ff030ca4dcbeff0ca130eb8f96a04d8a067c8dfe2b0c9070ade5923414c6959"

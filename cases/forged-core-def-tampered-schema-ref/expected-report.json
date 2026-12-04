@@ -171,17 +171,17 @@
     {
       "about": "bytes:sha384:3e4ab9692fbe2ef61c67aaf58e48d0a6909f68a84b0d71c04bbe6f43a2a5ccb00c9c04bee33a6e87008976aee4c51c02",
       "check": "authority",
-      "code": "unauthenticated_definition",
+      "code": "core_definition_mismatch",
       "layer": 2,
       "result": "failed",
       "subject": "evidence:sha384:52112c622293c578bb0c7c522d4d5c67c20f2ba3ea4afcd6a3be47c8a26b777a52f7e596193f895aa72c8fb983b73d78"
     },
     {
-      "about": "provenance.r5e.io/v2/EpochSeal",
+      "about": "bytes:sha384:3e4ab9692fbe2ef61c67aaf58e48d0a6909f68a84b0d71c04bbe6f43a2a5ccb00c9c04bee33a6e87008976aee4c51c02",
       "check": "body",
-      "code": "ok",
+      "code": "core_definition_mismatch",
       "layer": 2,
-      "result": "ok",
+      "result": "failed",
       "subject": "evidence:sha384:52112c622293c578bb0c7c522d4d5c67c20f2ba3ea4afcd6a3be47c8a26b777a52f7e596193f895aa72c8fb983b73d78"
     },
     {
@@ -843,8 +843,8 @@
     "stream": "urn:r5e:stream:vectors:start"
   },
   "summary": {
-    "failed": 2,
+    "failed": 3,
     "incomplete": 0,
-    "ok": 102
+    "ok": 101
   }
 }
