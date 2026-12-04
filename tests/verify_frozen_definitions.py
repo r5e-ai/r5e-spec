@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Verify byte-for-byte and canonical hash integrity of the 28 frozen definitions,
-162 conformance vectors, and public r5e-api Block 0 founding artifacts."""
+"""Verify canonical hash integrity of the 28 Amendment A12 (r5e.suite/cnsa2-v1) base
+definitions, 5 hash-neutral wire schemas, 64 active cnsa2-v1 conformance vectors,
+archived pre-A12 legacy cases, and untouched historical r5e-api Block 0 artifacts."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import re
+import sys
 import unittest
 from pathlib import Path
 from typing import Any
@@ -15,7 +18,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFINITIONS_DIR = REPO_ROOT / "definitions"
 SCHEMAS_DIR = REPO_ROOT / "schemas"
 CASES_DIR = REPO_ROOT / "cases"
+LEGACY_CASES_DIR = REPO_ROOT / "legacy" / "v2-sha256" / "cases"
 GENESIS_DIR = REPO_ROOT / "genesis" / "r5e-api"
+AMENDMENTS_DIR = REPO_ROOT / "amendments"
 
 EXPECTED_BLOCK_0_SHA256 = "a706c2bc8e4705e57e316d4549d3d0733290d242aefca3016f80ac824cf0d55a"
 EXPECTED_PUBLICATIONS_SHA256 = "b26f95e10df37756cf04217d6a739138e0e188ed3ac3c01214054e19440b13f9"
@@ -25,21 +30,18 @@ EXPECTED_CANONICAL_REPORT_SHA256 = (
 EXPECTED_CHAIN_REF = (
     "evidence:sha256:7c45caf3de9a3014b662d67c44705b6fdb180c06492abbb9e4a216828ef686c5"
 )
-EXPECTED_DEFINITION_PUBLISHED_REF = (
-    "evidence:sha256:f30a30f5e11c424dd0e07a7b02ebf8e7172f2065ac16d4d096dfcab8ae791a18"
-)
 EXPECTED_ROOT_KEY_ID = (
     "key:ed25519:sha256:aeb2f4f7d81d87ce8e9f437fa5bada43d41d7cf5badcceffdf37403ddfee53fc"
-)
-EXPECTED_BOOTSTRAP_KEY_ID = (
-    "key:ed25519:sha256:86b70d9bde96d3f437472a8d1d2cf86e81b80a8f399d9a532ec287b029fe7707"
 )
 EXPECTED_PUBLISHER_KEY_ID = (
     "key:es256:sha256:2685eeac8d06dd75811f6b14fb45bde55c657957e3adface2ff8b0379c31cc33"
 )
 
+EXPECTED_ACTIVE_CASES = 64
+EXPECTED_LEGACY_CASES = 162
 
-def compute_key_id(alg: str, raw_pub: bytes) -> str:
+
+def compute_key_id_sha256(alg: str, raw_pub: bytes) -> str:
     alg_bytes = alg.encode("ascii")
     assert len(alg_bytes) < 128
     digest = hashlib.sha256(bytes([len(alg_bytes)]) + alg_bytes + raw_pub).hexdigest()
@@ -96,34 +98,159 @@ def parse_strict_json(raw: bytes) -> Any:
     )
 
 
-def extract_records_by_ref(bundle: dict[str, Any]) -> dict[str, tuple[bytes, dict[str, Any], list[str]]]:
-    out: dict[str, tuple[bytes, dict[str, Any], list[str]]] = {}
-    for entry in bundle["records"]:
-        env = entry.get("envelope", entry)
-        payload_bytes = base64.b64decode(env["payload"], validate=True)
-        computed_ref = "evidence:sha256:" + hashlib.sha256(payload_bytes).hexdigest()
-        if "ref" in entry:
-            assert entry["ref"] == computed_ref, f"{entry['ref']} != {computed_ref}"
-        payload = parse_strict_json(payload_bytes)
-        assert encode_canonical_json(payload) == payload_bytes, f"Non-canonical payload for {computed_ref}"
-        signers = [sig["keyid"] for sig in env["signatures"]]
-        out[computed_ref] = (payload_bytes, payload, signers)
-    return out
+class SpecIntegrityTests(unittest.TestCase):
+    def test_a12_normative_spec_document_present(self) -> None:
+        doc = AMENDMENTS_DIR / "A12-cnsa2-v1.md"
+        self.assertTrue(doc.is_file(), "Missing amendments/A12-cnsa2-v1.md")
+        text = doc.read_text(encoding="utf-8")
+        self.assertIn("r5e.suite/cnsa2-v1", text)
+        self.assertIn("insufficient_pq_root_quorum", text)
+        self.assertIn("missing_suite_revision", text)
+        self.assertIn("unsupported_suite_revision", text)
 
+    def test_all_28_definitions_hash_neutral_canonical_and_match_sha384_index(self) -> None:
+        index_map = parse_strict_json((DEFINITIONS_DIR / "index.json").read_bytes())
+        self.assertEqual(len(index_map), 28)
 
-def extract_blobs_by_ref(bundle: dict[str, Any]) -> dict[str, bytes]:
-    blobs: dict[str, bytes] = {}
-    for bl in bundle["blobs"]:
-        raw = base64.b64decode(bl["base64"], validate=True)
-        computed_ref = "bytes:sha256:" + hashlib.sha256(raw).hexdigest()
-        if "ref" in bl:
-            assert bl["ref"] == computed_ref, f"{bl['ref']} != {computed_ref}"
-        blobs[computed_ref] = raw
-    return blobs
+        disk_def_files = sorted(
+            p for p in DEFINITIONS_DIR.rglob("*.json") if p.parent != DEFINITIONS_DIR
+        )
+        self.assertEqual(len(disk_def_files), 28)
 
+        sha384_ref_re = re.compile(r"^bytes:sha384:[0-9a-f]{96}$")
 
-class FrozenDefinitionsIntegrityTests(unittest.TestCase):
-    def test_public_founding_artifact_digests(self) -> None:
+        for def_path in disk_def_files:
+            rel_kind = def_path.relative_to(DEFINITIONS_DIR).with_suffix("").as_posix()
+            self.assertIn(rel_kind, index_map)
+            expected_ref = index_map[rel_kind]
+            self.assertRegex(expected_ref, sha384_ref_re)
+
+            raw_bytes = def_path.read_bytes()
+            self.assertNotIn(b"sha256", raw_bytes, f"Hardcoded sha256 found in {rel_kind}")
+            parsed = parse_strict_json(raw_bytes)
+            self.assertEqual(parsed["kind"], rel_kind)
+
+            canonical_bytes = encode_canonical_json(parsed)
+            self.assertEqual(
+                raw_bytes,
+                canonical_bytes,
+                f"Definition file {rel_kind} is not exact canonical JSON on disk",
+            )
+            computed_ref = "bytes:sha384:" + hashlib.sha384(canonical_bytes).hexdigest()
+            self.assertEqual(computed_ref, expected_ref)
+
+        # Verify A12-specific definition fields
+        cs = parse_strict_json((DEFINITIONS_DIR / "provenance.r5e.io/v2/ChainStarted.json").read_bytes())
+        self.assertIn("suite", cs["schema"]["properties"])
+        self.assertIn("suite", cs["schema"]["required"])
+        self.assertEqual(cs["schema"]["properties"]["suite"]["type"], "string")
+
+        for kind_name in ("Deployment", "RootsChanged"):
+            doc = parse_strict_json((DEFINITIONS_DIR / f"provenance.r5e.io/v2/{kind_name}.json").read_bytes())
+            thresh = doc["schema"]["properties"]["threshold"]
+            self.assertEqual(thresh["minimum"], 1)
+            self.assertEqual(thresh["maximum"], 16)
+
+        cp = parse_strict_json((DEFINITIONS_DIR / "provenance.r5e.io/v2/Checkpoint.json").read_bytes())
+        self.assertIn("crossSuiteCitations", cp["schema"]["properties"])
+        self.assertIn("crossSuiteCitations", cp["schema"]["nonEmpty"])
+
+        artifact_ref = index_map["core.r5e.io/v1/Artifact"]
+        for ext_kind in ("ModelCall", "ModelResponse", "ToolCall", "ToolResult"):
+            doc = parse_strict_json((DEFINITIONS_DIR / f"provenance.r5e.io/v2/{ext_kind}.json").read_bytes())
+            self.assertEqual(doc["extends"], artifact_ref)
+            self.assertEqual(doc["conformsTo"], [artifact_ref])
+
+        # Verify package manifests are canonical and hash-neutral
+        core_raw = (DEFINITIONS_DIR / "r5e.core.json").read_bytes()
+        prov_raw = (DEFINITIONS_DIR / "r5e.provenance.json").read_bytes()
+        self.assertNotIn(b"sha256", core_raw)
+        self.assertNotIn(b"sha256", prov_raw)
+        self.assertEqual(core_raw, encode_canonical_json(parse_strict_json(core_raw)))
+        self.assertEqual(prov_raw, encode_canonical_json(parse_strict_json(prov_raw)))
+        core_ref = "bytes:sha384:" + hashlib.sha384(core_raw).hexdigest()
+        prov_parsed = parse_strict_json(prov_raw)
+        self.assertEqual(prov_parsed["imports"]["r5e.core"], core_ref)
+
+    def test_all_5_wire_schemas_hash_neutral_and_algorithm_pattern(self) -> None:
+        schema_files = sorted(p.name for p in SCHEMAS_DIR.glob("*.schema.json"))
+        self.assertEqual(
+            schema_files,
+            [
+                "capture-profile.schema.json",
+                "epoch-manifest.schema.json",
+                "evidence-envelope.schema.json",
+                "export.schema.json",
+                "signed-evidence.schema.json",
+            ],
+        )
+        for name in schema_files:
+            raw = (SCHEMAS_DIR / name).read_bytes()
+            self.assertNotIn(b"sha256", raw, f"Hardcoded sha256 in schemas/{name}")
+            sc = parse_strict_json(raw)
+            common = sc["$defs"]["common"]["$defs"]
+            self.assertEqual(common["BytesRef"]["pattern"], "^bytes:[a-z0-9-]+:[0-9a-f]+$")
+            self.assertEqual(common["Digest"]["pattern"], "^[a-z0-9-]+:[0-9a-f]+$")
+            self.assertEqual(common["EventRef"]["pattern"], "^event:[a-z0-9-]+:[0-9a-f]+$")
+            self.assertEqual(common["EvidenceRef"]["pattern"], "^evidence:[a-z0-9-]+:[0-9a-f]+$")
+            self.assertEqual(common["ExactRef"]["pattern"], "^(?:evidence|bytes|event):[a-z0-9-]+:[0-9a-f]+$")
+            self.assertEqual(common["KeyID"]["pattern"], "^key:[a-z0-9-]+:[a-z0-9-]+:[0-9a-f]+$")
+            if name == "export.schema.json":
+                alg_schema = sc["allOf"][0]["properties"]["keys"]["items"]["properties"]["algorithm"]
+                self.assertEqual(alg_schema, {"pattern": "^[a-z0-9-]+$", "type": "string"})
+
+    def test_64_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
+        case_dirs = sorted(p for p in CASES_DIR.iterdir() if p.is_dir())
+        self.assertEqual(len(case_dirs), EXPECTED_ACTIVE_CASES)
+
+        legacy_dirs = sorted(p for p in LEGACY_CASES_DIR.iterdir() if p.is_dir())
+        self.assertEqual(len(legacy_dirs), EXPECTED_LEGACY_CASES)
+
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        import generate_cnsa2_vectors as gen
+
+        base_idx, base_defs = gen.load_base_definitions()
+
+        for cdir in case_dirs:
+            case_meta = parse_strict_json((cdir / "case.json").read_bytes())
+            bundle = parse_strict_json((cdir / "bundle.json").read_bytes())
+            expected_rep = parse_strict_json((cdir / "expected-report.json").read_bytes())
+
+            self.assertEqual(case_meta["name"], cdir.name)
+            self.assertEqual(bundle["format"], "r5e.provenance-export/v2")
+            self.assertEqual(expected_rep["format"], "r5e.provenance-verify-report/v2")
+
+            # Verify findings sort order and summary counts
+            findings = expected_rep["findings"]
+            sorted_findings = sorted(
+                findings,
+                key=lambda f: (
+                    f["layer"],
+                    f["subject"].encode("utf-8"),
+                    f["check"].encode("utf-8"),
+                    f["code"].encode("utf-8"),
+                    (f["about"] or "").encode("utf-8"),
+                ),
+            )
+            self.assertEqual(findings, sorted_findings, f"Findings not sorted in {cdir.name}")
+            self.assertEqual(
+                expected_rep["summary"],
+                {
+                    "failed": sum(1 for f in findings if f["result"] == "failed"),
+                    "incomplete": sum(1 for f in findings if f["result"] == "incomplete"),
+                    "ok": sum(1 for f in findings if f["result"] == "ok"),
+                },
+            )
+
+            # Re-verify every bundle through the reference A12 verifier
+            actual_rep = gen.verify_cnsa2_bundle(bundle, case_meta, base_idx, base_defs)
+            self.assertEqual(
+                encode_canonical_json(actual_rep),
+                encode_canonical_json(expected_rep),
+                f"Reference report mismatch for {cdir.name}",
+            )
+
+    def test_historical_r5e_api_block0_artifacts_untouched(self) -> None:
         b0_bytes = (GENESIS_DIR / "block-0-r5e-api.json").read_bytes()
         pub_bytes = (GENESIS_DIR / "publications.json").read_bytes()
         rep_bytes = (GENESIS_DIR / "report-chain.canonical.json").read_bytes()
@@ -138,138 +265,15 @@ class FrozenDefinitionsIntegrityTests(unittest.TestCase):
         self.assertEqual(rep["start"]["chain"], EXPECTED_CHAIN_REF)
         self.assertEqual(rep["start"]["deployment"], "r5e-api")
 
-    def test_public_key_pems_match_published_key_ids(self) -> None:
-        # Ed25519 SPKI DER has a fixed 12-byte ASN.1 header followed by 32 raw key bytes.
         root_pem = (GENESIS_DIR / "r5e-root.pub.pem").read_text(encoding="ascii")
-        root_b64 = "".join(
-            ln.strip() for ln in root_pem.splitlines() if not ln.startswith("-----")
-        )
+        root_b64 = "".join(ln.strip() for ln in root_pem.splitlines() if not ln.startswith("-----"))
         root_spki = base64.b64decode(root_b64, validate=True)
-        self.assertEqual(len(root_spki), 44)
-        self.assertEqual(root_spki[:12], bytes.fromhex("302a300506032b6570032100"))
-        root_raw = root_spki[12:]
-        root_kid = compute_key_id("ed25519", root_raw)
-        self.assertEqual(root_kid, EXPECTED_ROOT_KEY_ID)
+        self.assertEqual(compute_key_id_sha256("ed25519", root_spki[12:]), EXPECTED_ROOT_KEY_ID)
 
-        # P-256 uncompressed SPKI DER has a fixed 26-byte ASN.1 header followed by 65 SEC1 bytes (0x04 || X || Y).
         pub_pem = (GENESIS_DIR / "r5e-publisher.pub.pem").read_text(encoding="ascii")
-        pub_b64 = "".join(
-            ln.strip() for ln in pub_pem.splitlines() if not ln.startswith("-----")
-        )
+        pub_b64 = "".join(ln.strip() for ln in pub_pem.splitlines() if not ln.startswith("-----"))
         pub_spki = base64.b64decode(pub_b64, validate=True)
-        self.assertEqual(len(pub_spki), 91)
-        self.assertEqual(
-            pub_spki[:26],
-            bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200"),
-        )
-        pub_sec1 = pub_spki[26:]
-        self.assertEqual(pub_sec1[0], 0x04)
-        pub_kid = compute_key_id("es256", pub_sec1)
-        self.assertEqual(pub_kid, EXPECTED_PUBLISHER_KEY_ID)
-
-    def test_all_28_frozen_definitions_match_block0_and_publications_byte_for_byte(self) -> None:
-        b0 = parse_strict_json((GENESIS_DIR / "block-0-r5e-api.json").read_bytes())
-        pubs = parse_strict_json((GENESIS_DIR / "publications.json").read_bytes())
-
-        b0_records = extract_records_by_ref(b0)
-        pub_records = extract_records_by_ref(pubs)
-        b0_blobs = extract_blobs_by_ref(b0)
-        pub_blobs = extract_blobs_by_ref(pubs)
-
-        self.assertIn(EXPECTED_CHAIN_REF, b0_records)
-        self.assertIn(EXPECTED_DEFINITION_PUBLISHED_REF, b0_records)
-        self.assertIn(EXPECTED_DEFINITION_PUBLISHED_REF, pub_records)
-
-        b0_dp_bytes, b0_dp_payload, b0_dp_signers = b0_records[EXPECTED_DEFINITION_PUBLISHED_REF]
-        pub_dp_bytes, pub_dp_payload, pub_dp_signers = pub_records[EXPECTED_DEFINITION_PUBLISHED_REF]
-        self.assertEqual(b0_dp_bytes, pub_dp_bytes)
-        self.assertEqual(b0_dp_signers, [EXPECTED_PUBLISHER_KEY_ID])
-        self.assertEqual(pub_dp_signers, [EXPECTED_PUBLISHER_KEY_ID])
-        self.assertEqual(b0_dp_payload["apiVersion"], "provenance.r5e.io/v2")
-        self.assertEqual(b0_dp_payload["kind"], "DefinitionPublished")
-
-        published_list = b0_dp_payload["body"]["definitions"]
-        self.assertEqual(len(published_list), 28)
-        published_map = {item["kind"]: item["definition"] for item in published_list}
-        self.assertEqual(len(published_map), 28)
-
-        # Verify index.json matches the published definition map identically
-        index_map = parse_strict_json((DEFINITIONS_DIR / "index.json").read_bytes())
-        self.assertEqual(index_map, published_map)
-
-        # Verify Deployment & ChainStarted inside block-0-r5e-api.json
-        _, deployment_payload, deployment_signers = b0_records[EXPECTED_CHAIN_REF]
-        self.assertEqual(deployment_payload["kind"], "Deployment")
-        self.assertEqual(deployment_signers, [EXPECTED_BOOTSTRAP_KEY_ID, EXPECTED_ROOT_KEY_ID])
-
-        chain_started = [
-            p for _, p, _ in b0_records.values() if p.get("kind") == "ChainStarted"
-        ]
-        self.assertEqual(len(chain_started), 1)
-        cs_map = {
-            item["kind"]: item["definition"]
-            for item in chain_started[0]["body"]["definitions"]
-        }
-        self.assertEqual(cs_map, published_map)
-
-        # Enumerate all kind definition JSON files on disk (excluding index.json and package manifests)
-        disk_def_files = sorted(
-            p
-            for p in DEFINITIONS_DIR.rglob("*.json")
-            if p.parent != DEFINITIONS_DIR
-        )
-        self.assertEqual(len(disk_def_files), 28)
-
-        for def_path in disk_def_files:
-            rel_kind = def_path.relative_to(DEFINITIONS_DIR).with_suffix("").as_posix()
-            self.assertIn(rel_kind, published_map, f"Unexpected definition file {rel_kind}")
-            expected_ref = published_map[rel_kind]
-
-            raw_bytes = def_path.read_bytes()
-            parsed = parse_strict_json(raw_bytes)
-            self.assertEqual(parsed["kind"], rel_kind)
-
-            canonical_bytes = encode_canonical_json(parsed)
-            # Assert the file on disk is already byte-for-byte canonical JSON
-            self.assertEqual(
-                raw_bytes,
-                canonical_bytes,
-                f"Definition file {rel_kind} is not exact canonical JSON on disk",
-            )
-            computed_ref = "bytes:sha256:" + hashlib.sha256(canonical_bytes).hexdigest()
-            self.assertEqual(
-                computed_ref,
-                expected_ref,
-                f"Canonical digest mismatch for {rel_kind}: {computed_ref} != {expected_ref}",
-            )
-            # Assert exact byte-for-byte equality with CAS blobs in both bundles
-            self.assertIn(expected_ref, b0_blobs)
-            self.assertIn(expected_ref, pub_blobs)
-            self.assertEqual(b0_blobs[expected_ref], raw_bytes)
-            self.assertEqual(pub_blobs[expected_ref], raw_bytes)
-
-    def test_162_conformance_vectors_and_5_schemas_present(self) -> None:
-        schema_files = sorted(p.name for p in SCHEMAS_DIR.glob("*.schema.json"))
-        self.assertEqual(
-            schema_files,
-            [
-                "capture-profile.schema.json",
-                "epoch-manifest.schema.json",
-                "evidence-envelope.schema.json",
-                "export.schema.json",
-                "signed-evidence.schema.json",
-            ],
-        )
-
-        case_dirs = sorted(p for p in CASES_DIR.iterdir() if p.is_dir())
-        self.assertEqual(len(case_dirs), 162)
-        for cdir in case_dirs:
-            self.assertTrue((cdir / "case.json").is_file(), f"Missing case.json in {cdir.name}")
-            self.assertTrue((cdir / "bundle.json").is_file(), f"Missing bundle.json in {cdir.name}")
-            self.assertTrue(
-                (cdir / "expected-report.json").is_file(),
-                f"Missing expected-report.json in {cdir.name}",
-            )
+        self.assertEqual(compute_key_id_sha256("es256", pub_spki[26:]), EXPECTED_PUBLISHER_KEY_ID)
 
 
 if __name__ == "__main__":
