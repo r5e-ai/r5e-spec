@@ -57,7 +57,35 @@ All 28 base kind definitions in `definitions/` and all 5 wire schemas in `schema
 | `keys[].algorithm` (`schemas/export.schema.json`) | `^[a-z0-9-]+$` |
 | `ChainStarted.body.suite` | `^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9-]*$` |
 
-The verifier enforces the active suite's exact hash tag (`sha384`) and digest length (`96` lowercase hex characters) on every wire field, reference, key identifier, and definition-validated field, with typed foreign-suite references permitted strictly inside top-level `provenance.r5e.io/v2/Checkpoint.body.crossSuiteCitations[*]` (§5) — never on any other kind or nested property. Signature algorithm enforcement (`ml-dsa-87` and root-only `es384`) is applied in Layer 1 `signature` checks (`unsupported_algorithm` / `algorithm_not_allowed_for_role`) and Layer 2 `body` checks (`keyBytes` and non-root body key fields), rather than rejecting dropped-algorithm `KeyID` syntax at the wire-schema envelope or profile layer.
+The verifier enforces the active suite's exact hash tag (`sha384`) and digest length (`96` lowercase hex characters) across:
+
+- **Top-level export arrays (§3 wire shape):** `seals[]`, `checkpoints[]`, `omissions[].ref`, `keys[].keyid` (hash tag and length only, leaving `keys[].algorithm` to Layer 1 `signature` checks so dropped algorithms emit `unsupported_algorithm`), `publicationProofs[].{targetProfileRef,commitment,proofRef}`, `proofs[].{record,seal,siblings[]}`, and `scope.at[].event`. Any non-`sha384` value fails closed at Layer 1 `shape` with `malformed_bundle`. (`records[].ref`, `records[].envelope.signatures[].keyid`, and `blobs[].ref` remain hash-neutral at §3 so Layer 1/2 `identity`, `signature`, and `content_hash` emit record/blob-level findings.)
+- **Record envelopes, profiles, epoch manifests, and definition-validated bodies:** every base or custom pattern-constrained string carrying a typed reference (`bytes:`, `evidence:`, `event:`, `chain:`), key identifier (`key:`), or hash-tagged digest (`sha256:`, `sha384:`, etc.) MUST match the active suite's `sha384` (96 lowercase hex) and suite key algorithms (`ml-dsa-87` / `es384`), failing Layer 2 `body` with `body_does_not_match_definition`. Typed foreign-suite references are permitted **strictly** inside top-level `provenance.r5e.io/v2/Checkpoint.body.crossSuiteCitations[*].{chain,root,seal}` (§5) — never on any other kind, custom definition, or nested property.
+
+Signature algorithm enforcement (`ml-dsa-87` and root-only `es384`) is applied in Layer 1 `signature` checks (`unsupported_algorithm` / `algorithm_not_allowed_for_role`) and Layer 2 `body` checks (`keyBytes` and non-root body key fields), rather than rejecting dropped-algorithm `KeyID` syntax at the wire-schema envelope or profile layer.
+
+### 1.5 Code-Level Core Signer Bindings and Unified Authenticated-Definition Gating
+
+To ensure no bundle-carried definition can weaken protocol invariants or smuggle forged authorization rules while preserving full support for future published base and extension revisions via `DefinitionPublished`:
+
+1. **Code-Level Signer Bindings (Primary Fix):** Verifiers independently enforce envelope signature counts (`signature_count_differs_from_definition`), required signer-to-body bindings, and embedded public-key derivations (`body_does_not_match_definition`) directly in verifier code for all 11 interpreted core `provenance.r5e.io/v2/*` kinds regardless of what a bundle-carried JSON definition declares:
+   - `ChainStarted`: `len(sigs) == 1`, `sigs[0] == body.bootstrap`, `keyid(body.bootstrapKey) == body.bootstrap`.
+   - `Deployment`: `len(sigs) == 2`, `sigs[0] == body.bootstrap`, `sigs[1] == body.claimedBy`.
+   - `RootsChanged` (`quorum` and `recovery`): `len(sigs) == 1`, `sigs[0] == body.signer`, `keyid(body.signerKey) == body.signer` (`quorum` approvals live on off-stream `RootChangeApproval` records).
+   - `RootChangeApproval`: `len(sigs) == 2`, `sigs[0] == body.root`, `sigs[1] == body.custodianKey`, `keyid(body.custodianPublicKey) == body.custodianKey`.
+   - `Endorsement`: `sigs[0] == issuer`; if `body.parent` is present, `len(sigs) == 1`; if parentless (`L0`), `1 <= len(sigs) <= 16` under `r5e.suite/cnsa2-v1` (enforced by R1 quorum in `authority`).
+   - `Revocation`: `sigs[0] == issuer`, `1 <= len(sigs) <= 16` under `r5e.suite/cnsa2-v1` (delegated revocations require `len == 1` and `ml-dsa-87`; direct root revocations require R1 quorum in `authority`).
+   - `Succession`: `len(sigs) == 2`, `sigs[0] == body.predecessor`, `sigs[1] == body.successor`, `keyid(body.successorKey) == body.successor`.
+   - `Badge`: `len(sigs) == 2`, `sigs[0] == issuer`, `sigs[1] == body.subject`, `keyid(body.subjectKey) == body.subject`.
+   - `EpochSeal`, `Checkpoint`, `DefinitionPublished`: `len(sigs) == 1`, `sigs[0] == issuer`.
+2. **Unified Authenticated-Definition Dependency (Base & Extension Kinds):** Definitions continue to resolve from bundle blobs (falling back to built-in or reader-installed definitions). A record's `(kind_path, schemaRef)` is **authenticated** iff ANY of:
+   - (a) its `publication` finding is `ok` (backed by a verified `DefinitionPublished` from a trusted publisher), OR
+   - (b) `schemaRef` equals the verifier's built-in base definition digest for `kind_path` in the active suite, OR
+   - (c) `schemaRef` matches a reader-installed definition (`--definitions-dir`).
+   When a record's definition is **not authenticated** (after `body` and start-shape checks):
+   - **Start stream (`ChainStarted`, `Deployment`, `RootsChanged`):** emits `failed / invalid_start_record` (`about: null`) if `publication == failed`, or `incomplete / unverified_start_record` (`about: null`) if `publication == incomplete` — never advancing `report.start` or admitting roots.
+   - **Off-stream `RootChangeApproval`:** emits `failed / invalid_root_change_approval` (`about: null`) if `publication == failed`, or `incomplete / unverified_root_change_approval` (`about: null`) if `publication == incomplete`.
+   - **Authority (both profile-mode and root-authority mode, for BOTH base and extension kinds):** unauthenticated `Endorsement`, `Badge`, `Revocation`, `Succession`, `Principal`, and `EpochSeal` records are excluded from authority graphs and qualifying seals; and any non-start, non-`RootChangeApproval`, non-`DefinitionPublished` record with `body == ok`, `all_sigs_ok`, and an unauthenticated definition emits Layer 2 `authority` with `code: "unauthenticated_definition"`, `about: schemaRef` (`result: "failed"` if `publication == failed`, else `"incomplete"`) — never trusting `requiresAuthority: false` from an unauthenticated definition.
 
 ### 1.4 References, Key Identifiers, and RFC 9162 Merkle Trees (`sha384`)
 
@@ -164,17 +192,13 @@ Under `r5e.suite/cnsa2-v1`:
 - Parentless `provenance.r5e.io/v2/Endorsement` (`body.parent` absent) and `provenance.r5e.io/v2/Revocation` admit `1..=16` signatures in Layer 2 `body` validation (exact quorum membership and threshold are enforced in Layer 2 `authority`).
 - Delegated `Endorsement` (`body.parent` present) and all other kinds require exact `len(envelope.signatures) == definition.signatures` (`signature_count_differs_from_definition` otherwise).
 
-### 4.2 Authenticated Root-Set Revisions ($R_i$)
+### 4.2 Authenticated Root-Set Revisions ($R_i$) and Mandatory Chain Pinning
 
-Because a threshold-only `RootsChanged` can raise `threshold` (for example `1 -> 2`) while keeping `roots` identical, per-key tenure alone cannot determine the applicable threshold. Under `r5e.suite/cnsa2-v1`:
+Because a threshold-only `RootsChanged` can raise `threshold` (for example `1 -> 2`) while keeping `roots` identical, per-key tenure alone cannot determine the applicable threshold. Under `r5e.suite/cnsa2-v1`, **authority verification MUST anchor on `--trusted-chain` (`trustedChain`)** — standalone `--trusted-root` without `--trusted-chain` (and empty `--trusted-root` / `--establish-authority`) is rejected as an invalid trust configuration (CLI exit code `2` / input error; no unvouched carried start streams and no synthetic threshold inference):
 
-- **Under `trustedChain` (start established through contiguous start records $S_2, \dots, S_m$, $m \ge 2$):** Each start-stream state $S_i$ defines an authenticated root-set revision:
+- **Under `trustedChain` alone (start established through contiguous start records $S_2, \dots, S_m$, $m \ge 2$):** Each start-stream state $S_i$ defines an authenticated root-set revision:
   $$R_i = \bigl(\text{ref} = S_i.\text{ref},\; \text{roots} = S_i.\text{body.roots}[*].\text{key},\; \text{threshold} = S_i.\text{body.threshold},\; \text{admitted\_at} = S_i.\text{capturedAt},\; \text{superseded\_by} = S_{i+1}\text{ or }\text{null}\bigr)$$
-- **Under `trustedRoots` with a carried non-failed candidate start stream ($S_2 \dots S_m$):** Each $R_i$ carries $\text{roots} = S_i.\text{roots} \cap \text{trustedRoots}$ and $\text{threshold} = S_i.\text{body.threshold}$ (pinned keys never grant tenure to unpinned successors).
-- **Under `trustedRoots` with no carried start stream:**
-  - If $n_{\text{es384}} = 0$ (all `ml-dsa-87`): one synthetic open revision $R_0 = (\text{ref} = \text{null}, \text{roots} = \text{trustedRoots}, \text{threshold} = 1, \text{admitted\_at} = -\infty, \text{superseded\_by} = \text{null})$.
-  - If $0 < n_{\text{es384}} < |\text{trustedRoots}|$: one synthetic open revision $R_0$ with $\text{threshold} = n_{\text{es384}} + 1$ (preserving $n_{\text{es384}} < k$).
-  - If $n_{\text{es384}} = |\text{trustedRoots}|$: empty revision list `[]` (an `es384`-only root set can never authorize any act).
+- **Under `trustedChain` combined with non-empty `trustedRoots`:** The verifier authenticates $S_2, \dots, S_m$ under `trustedChain` identically (never weakening the chain's threshold or quorum), and additionally requires every pinned root in `trustedRoots` to be present in the authenticated head root set $S_m.\text{body.roots}[*].\text{key}$. If any pinned root is absent from $S_m$'s root set, $S_m$'s `start` finding fails closed with `result: "failed"`, `code: "pinned_root_not_in_chain"`, `about:` the lowest missing pinned root (UTF-8 byte order), `report.start` is omitted, and zero revisions are admitted (`revisions = []`).
 
 ### 4.3 Evaluating Quorum-Checked Root Acts (`L0` Endorsement & Direct Root Revocation)
 
@@ -271,6 +295,7 @@ Because `RootsChanged` is authorized by prior root keys, a sequence cutoff alone
 
 | Layer | Check | Result | Code | `about` | Condition |
 | --- | --- | --- | --- | --- | --- |
+| 1 | `shape` | `failed` | `malformed_bundle` | `null` | Top-level export array (`seals[]`, `checkpoints[]`, `omissions[].ref`, `keys[].keyid`, `publicationProofs[]`, `proofs[]`, `scope.at[].event`) violates `sha384` (96 hex) |
 | 1 | `suite` | `ok` | `ok` | `"r5e.suite/cnsa2-v1"` | `ChainStarted.body.suite == "r5e.suite/cnsa2-v1"` |
 | 1 | `suite` | `failed` | `missing_suite_revision` | `null` | `ChainStarted.body.suite` absent or not a non-empty string |
 | 1 | `suite` | `failed` | `unsupported_suite_revision` | `body.suite` | `ChainStarted.body.suite` unrecognized |
@@ -278,6 +303,8 @@ Because `RootsChanged` is authorized by prior root keys, a sequence cutoff alone
 | 1 | `signature` | `failed` | `algorithm_not_allowed_for_role` | `sig.keyid` | `es384` used in a disallowed signer position (§3.1) |
 | 2 | `body` | `failed` | `algorithm_not_allowed_for_role` | `null` | `es384` used in a disallowed non-root body key field (§3.1) |
 | 2 | `start` | `failed` | `insufficient_pq_root_quorum` | `null` | `Deployment` or `RootsChanged` (`quorum` or `recovery`) violates $n_{\text{es384}} < k$ |
+| 2 | `start` | `failed` | `pinned_root_not_in_chain` | missing root `keyid` | Combined `--trusted-chain` + `--trusted-root` pin includes a root absent from the authenticated head root set (§4.2) |
+| 2 | `authority` | `failed` / `incomplete` | `unauthenticated_definition` | `schemaRef` | Record relies on a definition not authenticated by trusted `publication == ok`, built-in base digest, or installed local pin (§1.5) |
 | 2 | `authority` | `failed` | `quorum_not_met` | `null` | Parentless `Endorsement` (`L0`) or direct root `Revocation` fails verified quorum threshold |
 | 3 | `cross_suite_citation` | `incomplete` | `cross_suite_membership_unchecked` | `"chain:" + chain + "/" + root` | Typed cross-suite citation on `Checkpoint` with unchecked foreign tree membership |
 
@@ -285,7 +312,8 @@ Because `RootsChanged` is authorized by prior root keys, a sequence cutoff alone
 
 ## 7. Conformance Corpus, Legacy Archives, and Scope Boundaries
 
-- **Active Conformance Corpus (`cases/`):** Contains exclusively `r5e.suite/cnsa2-v1` conformance vectors (`case.json`, `bundle.json`, `expected-report.json`) with real FIPS 204 ML-DSA-87, P-384 ES384, SHA-384 digests, RFC 9162 SHA-384 Merkle proofs, locally generated FIPS 204 ML-DSA-87 structural/boundary negatives, R1 quorum / revision-change vectors, external-$\mu$, cross-suite citation vectors, and extension-kind foreign-hash rejection. Every case in `cases/` executes against the default `r5e.suite/cnsa2-v1` verifier profile.
+- **Active Conformance Corpus (`cases/`):** Contains 80 `r5e.suite/cnsa2-v1` conformance vectors (`case.json`, `bundle.json`, `expected-report.json`) with real FIPS 204 ML-DSA-87, P-384 ES384, SHA-384 digests, RFC 9162 SHA-384 Merkle proofs, locally generated FIPS 204 ML-DSA-87 structural/boundary negatives (including a mathematically consistent discriminating `||z||_inf >= gamma1 - beta` signature where `c_tilde' == c_tilde` holds bit-for-bit), R1 quorum / revision-change vectors, external-$\mu$, cross-suite citation vectors, extension-kind and arbitrary-pattern foreign-hash rejections, top-level export array suite-hash enforcement, code-level core signer binding & unified authenticated-definition rejections, custom-definition missing-field non-panic coverage, and combined `trustedChain + trustedRoots` pinning. Every case in `cases/` executes against the default `r5e.suite/cnsa2-v1` verifier profile.
 - **Upstream NIST ACVP Primitive Vectors (`vectors/nist-acvp-ml-dsa-87-sigver.json`):** Contains 30 verbatim upstream NIST ACVP `ML-DSA-87` `sigVer` vectors (`tgId=5` external pure and `tgId=11` internal external-$\mu$) pinned to `usnistgov/ACVP-Server` `RELEASE/v1.1.0.44` (`c719d09ba78c58c8a2083f0967c23fafb2e088bc`) with full upstream SHA-256 provenance.
+- **Upstream C2SP Wycheproof Primitive Vectors (`vectors/wycheproof-ml-dsa-87-verify.json`):** Contains 42 verbatim upstream C2SP Wycheproof `ML-DSA-87` `verify` vectors (14 valid, 28 invalid, spanning all 13 Wycheproof flags including `InfinityNormViolation`, `BoundaryCondition`, `InvalidHintsEncoding`, `ZeroPublicKey`, `MissingReduction`, `InvalidContext`, and key/signature length boundaries) pinned to `C2SP/wycheproof` commit `20b256949ea8f21a11375619b1825027ca0668bd` (Apache License 2.0, upstream `testvectors_v1/mldsa_87_verify_test.json` SHA-256 `54adffe10f6dad7941ffd97f77ad4e5c85cb3a54d44cf5ce1c95cb1757b9ba14`).
 - **Historical Legacy Archives (`legacy/v2-sha256/cases/`):** Retains the pre-A12 `v2-sha256` conformance cases as historical reference only. None of those cases are expected to pass under the default `r5e.suite/cnsa2-v1` verifier profile.
 - **Explicit Scope Boundaries:** Transport TLS termination (hybrid PQ key exchange on gateway termination), FIPS 140-3 module certification, and client-side E2EE envelopes (HPKE) are tracked separately outside this Core/Provenance suite amendment.

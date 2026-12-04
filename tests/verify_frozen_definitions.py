@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Verify canonical hash integrity of the 28 Amendment A12 (r5e.suite/cnsa2-v1) base
-definitions, 5 hash-neutral wire schemas, 65 active cnsa2-v1 conformance vectors,
-30 verbatim upstream NIST ACVP ML-DSA-87 sigVer vectors, archived pre-A12 legacy
-cases, and untouched historical r5e-api Block 0 artifacts."""
+definitions, 5 hash-neutral wire schemas, 80 active cnsa2-v1 conformance vectors,
+30 verbatim upstream NIST ACVP ML-DSA-87 sigVer vectors, 42 verbatim upstream C2SP
+Wycheproof ML-DSA-87 verify vectors, archived pre-A12 legacy cases, and untouched
+historical r5e-api Block 0 artifacts."""
 
 from __future__ import annotations
 
@@ -39,9 +40,10 @@ EXPECTED_PUBLISHER_KEY_ID = (
     "key:es256:sha256:2685eeac8d06dd75811f6b14fb45bde55c657957e3adface2ff8b0379c31cc33"
 )
 
-EXPECTED_ACTIVE_CASES = 65
+EXPECTED_ACTIVE_CASES = 80
 EXPECTED_LEGACY_CASES = 162
 EXPECTED_ACVP_TESTS = 30
+EXPECTED_WYCHEPROOF_TESTS = 42
 
 
 def compute_key_id_sha256(alg: str, raw_pub: bytes) -> str:
@@ -110,6 +112,8 @@ class SpecIntegrityTests(unittest.TestCase):
         self.assertIn("insufficient_pq_root_quorum", text)
         self.assertIn("missing_suite_revision", text)
         self.assertIn("unsupported_suite_revision", text)
+        self.assertIn("unauthenticated_definition", text)
+        self.assertIn("pinned_root_not_in_chain", text)
 
     def test_all_28_definitions_hash_neutral_canonical_and_match_sha384_index(self) -> None:
         index_map = parse_strict_json((DEFINITIONS_DIR / "index.json").read_bytes())
@@ -202,7 +206,7 @@ class SpecIntegrityTests(unittest.TestCase):
                 alg_schema = sc["allOf"][0]["properties"]["keys"]["items"]["properties"]["algorithm"]
                 self.assertEqual(alg_schema, {"pattern": "^[a-z0-9-]+$", "type": "string"})
 
-    def test_65_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
+    def test_80_active_cnsa2_conformance_vectors_and_162_legacy_archives(self) -> None:
         case_dirs = sorted(p for p in CASES_DIR.iterdir() if p.is_dir())
         self.assertEqual(len(case_dirs), EXPECTED_ACTIVE_CASES)
 
@@ -253,6 +257,23 @@ class SpecIntegrityTests(unittest.TestCase):
                 f"Reference report mismatch for {cdir.name}",
             )
 
+        # Explicitly verify the discriminating z-bound case fails strict FIPS 204 but passes lax (c_tilde match)
+        z_bundle = parse_strict_json(
+            (CASES_DIR / "mldsa87-fips204-z-bound-discriminating" / "bundle.json").read_bytes()
+        )
+        key_map = {k["keyid"]: base64.b64decode(k["bytes"]) for k in z_bundle["keys"]}
+        tool_rec = [
+            r for r in z_bundle["records"]
+            if parse_strict_json(base64.b64decode(r["envelope"]["payload"]))["kind"] == "ToolCall"
+        ][0]
+        p_bytes = base64.b64decode(tool_rec["envelope"]["payload"])
+        pae = gen.dsse_pae(gen.DSSE_PAYLOAD_TYPE_V2, p_bytes)
+        sig_entry = tool_rec["envelope"]["signatures"][0]
+        pk_z = key_map[sig_entry["keyid"]]
+        sig_z = base64.b64decode(sig_entry["sig"])
+        self.assertFalse(gen.mldsa87_verify(pk_z, pae, sig_z))
+        self.assertTrue(gen.mldsa87_verify_lax_no_z_bound(pk_z, pae, sig_z))
+
     def test_30_upstream_nist_acvp_mldsa87_sigver_vectors(self) -> None:
         acvp_path = VECTORS_DIR / "nist-acvp-ml-dsa-87-sigver.json"
         self.assertTrue(acvp_path.is_file(), "Missing vectors/nist-acvp-ml-dsa-87-sigver.json")
@@ -301,6 +322,49 @@ class SpecIntegrityTests(unittest.TestCase):
         self.assertEqual(total, EXPECTED_ACVP_TESTS)
         self.assertEqual(passed_count, 6)
         self.assertEqual(failed_count, 24)
+
+    def test_42_upstream_wycheproof_mldsa87_verify_vectors(self) -> None:
+        wp_path = VECTORS_DIR / "wycheproof-ml-dsa-87-verify.json"
+        self.assertTrue(wp_path.is_file(), "Missing vectors/wycheproof-ml-dsa-87-verify.json")
+        wp = parse_strict_json(wp_path.read_bytes())
+
+        prov = wp["provenance"]
+        self.assertEqual(prov["source"], "https://github.com/C2SP/wycheproof")
+        self.assertEqual(prov["license"], "Apache License 2.0")
+        self.assertEqual(prov["commit"], "20b256949ea8f21a11375619b1825027ca0668bd")
+        self.assertEqual(
+            prov["upstreamSha256"],
+            "54adffe10f6dad7941ffd97f77ad4e5c85cb3a54d44cf5ce1c95cb1757b9ba14",
+        )
+        self.assertEqual(wp["algorithm"], "ML-DSA-87")
+
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        import generate_cnsa2_vectors as gen
+
+        total = 0
+        valid_count = 0
+        invalid_count = 0
+        for tg in wp["testGroups"]:
+            pk = bytes.fromhex(tg["publicKey"])
+            for tc in tg["tests"]:
+                total += 1
+                msg = bytes.fromhex(tc["msg"])
+                sig = bytes.fromhex(tc["sig"])
+                ctx = bytes.fromhex(tc.get("ctx", ""))
+                expected = tc["result"] == "valid"
+                if expected:
+                    valid_count += 1
+                else:
+                    invalid_count += 1
+                got = gen.mldsa87_verify(pk, msg, sig, ctx)
+                self.assertEqual(
+                    got,
+                    expected,
+                    f"Wycheproof tcId={tc['tcId']} mismatch: got={got} expected={expected}",
+                )
+        self.assertEqual(total, EXPECTED_WYCHEPROOF_TESTS)
+        self.assertEqual(valid_count, 14)
+        self.assertEqual(invalid_count, 28)
 
     def test_historical_r5e_api_block0_artifacts_untouched(self) -> None:
         b0_bytes = (GENESIS_DIR / "block-0-r5e-api.json").read_bytes()

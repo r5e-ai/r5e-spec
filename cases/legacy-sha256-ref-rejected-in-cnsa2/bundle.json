@@ -8,13 +8,7 @@
   ],
   "checkpoints": [],
   "format": "r5e.provenance-export/v2",
-  "keys": [
-    {
-      "algorithm": "ed25519",
-      "bytes": "BAard9+OAqYTGvrgKvbyAK8tUQed2VzYplDNuAC9GHA=",
-      "keyid": "key:ed25519:sha256:2d7f0fd9d210050276c0e64bc157136d8e9cf1998fa52b3beb91eb57974d6173"
-    }
-  ],
+  "keys": [],
   "omissions": [],
   "proofs": [],
   "publicationProofs": [],

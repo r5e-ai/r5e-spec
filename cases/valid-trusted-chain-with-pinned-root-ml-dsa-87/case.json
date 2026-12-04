@@ -1,10 +1,11 @@
 {
-  "description": "Direct trustedRoots pin with pure ML-DSA-87 root and no start stream (synthetic threshold 1).",
+  "description": "Combined trustedChain + trustedRoots pin on hybrid [ml-dsa-87, es384] deployment (threshold 2): verifies pinned ML-DSA-87 root is in authenticated head root set without weakening threshold 2 quorum.",
   "minStartSeq": null,
-  "name": "valid-trusted-root-no-start-stream-ml-dsa-87",
-  "trustedChain": null,
+  "name": "valid-trusted-chain-with-pinned-root-ml-dsa-87",
+  "trustedChain": "evidence:sha384:1ec63cf64b2c621dab8fe80c0e43fb58e3e7d5dae8f5a97c0763aeb2a2aff56522b66d0f8c926e5fb22bbb660113b246",
   "trustedProfiles": [
     "bytes:sha384:63c2b1898fb6868b34a6524450a9b6234509cbbc4faee7059bbc123b166c55fbce541e99a24e137220ba7aaa432d2c0a",
+    "bytes:sha384:c4b8150eeed9df15226d3bef81569fbee5abdf8dc924ff4009f54fafff932596509fd08a1e467b01ed1d5b642d1acff5",
     "bytes:sha384:f787c025135aaa4cf42d20db07f440607fc096fff6ecc3ee3d68f89b102f4bf4b3d7d819e6cc20910ea2a7677d79e6d2"
   ],
   "trustedPublishers": [
